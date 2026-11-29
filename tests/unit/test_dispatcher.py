@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
+from aletheia_probe.cache import IdentifierClaims
 from aletheia_probe.dispatcher import QueryDispatcher
 from aletheia_probe.enums import AssessmentType, EvidenceType
 from aletheia_probe.fallback_chain import QueryFallbackChain
@@ -60,8 +61,8 @@ def dispatcher():
         mock_config_manager.get_backend_config.return_value = mock_backend_config
         mock_get_config_manager.return_value = mock_config_manager
         mock_journal_cache = Mock()
-        mock_journal_cache.get_journal_identifiers_by_normalized_name.return_value = (
-            None
+        mock_journal_cache.get_identifier_claims_by_normalized_name.return_value = (
+            IdentifierClaims(normalized_name="")
         )
         mock_journal_cache.upsert_journal_identifiers = Mock()
         mock_journal_cache_cls.return_value = mock_journal_cache
@@ -756,10 +757,12 @@ class TestQueryDispatcher:
                 input_identifiers={},
             ),
         )
-        dispatcher.journal_cache.get_journal_identifiers_by_normalized_name.return_value = {
-            "issn": "0028-0836",
-            "eissn": "1476-4687",
-        }
+        dispatcher.journal_cache.get_identifier_claims_by_normalized_name.return_value = IdentifierClaims(
+            normalized_name="nature",
+            issns={"0028-0836": ["doaj"]},
+            eissns={"1476-4687": ["doaj"]},
+            source_count=1,
+        )
 
         enriched = await dispatcher._enrich_query_identifiers(query_input)
 
@@ -780,7 +783,9 @@ class TestQueryDispatcher:
                 input_identifiers={},
             ),
         )
-        dispatcher.journal_cache.get_journal_identifiers_by_normalized_name.return_value = None
+        dispatcher.journal_cache.get_identifier_claims_by_normalized_name.return_value = IdentifierClaims(
+            normalized_name="nature"
+        )
         with patch.object(
             dispatcher,
             "_resolve_identifiers_from_openalex",
@@ -799,6 +804,36 @@ class TestQueryDispatcher:
         assert enriched.normalized_venue.issn == "0028-0836"
         assert enriched.normalized_venue.eissn == "1476-4687"
         dispatcher.journal_cache.upsert_journal_identifiers.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_enrich_query_identifiers_skips_conflicting_claims(self, dispatcher):
+        """Conflicting source claims are neither used nor re-resolved by name."""
+        query_input = QueryInput(
+            raw_input="Shared Name",
+            normalized_venue=NormalizedVenueInput(
+                original_text="Shared Name",
+                venue_type=VenueType.JOURNAL,
+                name="shared name",
+                aliases=[],
+                input_identifiers={},
+            ),
+        )
+        dispatcher.journal_cache.get_identifier_claims_by_normalized_name.return_value = IdentifierClaims(
+            normalized_name="shared name",
+            issns={"0028-0836": ["legit_list"], "1234-5679": ["predatory_list"]},
+            source_count=2,
+        )
+        resolver = AsyncMock()
+        with patch.object(
+            dispatcher, "_resolve_identifiers_from_openalex", new=resolver
+        ):
+            enriched = await dispatcher._enrich_query_identifiers(query_input)
+
+        assert enriched.normalized_venue is not None
+        assert enriched.normalized_venue.issn is None
+        assert enriched.normalized_venue.eissn is None
+        resolver.assert_not_called()
+        dispatcher.journal_cache.upsert_journal_identifiers.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_resolve_identifiers_with_client_missing_bulk_name_search(

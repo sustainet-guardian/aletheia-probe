@@ -435,12 +435,73 @@ class TestAsyncDBWriter:
             )
             assert cursor.fetchone()[0] == 1
 
-            # Try to manually insert duplicate (should fail)
+            cursor.execute("SELECT id FROM data_sources WHERE name = 'test_source'")
+            source_id = cursor.fetchone()[0]
+
+            # Try to manually insert a duplicate for the same source (should fail)
             with pytest.raises(sqlite3.IntegrityError):
                 cursor.execute(
-                    "INSERT INTO journals (normalized_name, display_name) VALUES (?, ?)",
-                    ("test_journal", "Duplicate Journal"),
+                    "INSERT INTO journals (normalized_name, source_id, display_name) "
+                    "VALUES (?, ?, ?)",
+                    ("test_journal", source_id, "Duplicate Journal"),
                 )
+
+    @pytest.mark.asyncio
+    async def test_same_name_from_different_sources_keeps_separate_claims(
+        self, db_writer, memory_db
+    ):
+        """Sources sharing a normalized name never overwrite each other's ISSN.
+
+        Regression test for #1101: a name-only watchlist must not inherit the
+        ISSN written by another source for the same normalized name.
+        """
+        legitimate: list[JournalDataDict] = [
+            {
+                "journal_name": "Shared Name Journal",
+                "normalized_name": "shared name journal",
+                "issn": "1234-5679",
+                "publisher": "Legit Publisher",
+            }
+        ]
+        watchlist: list[JournalDataDict] = [
+            {
+                "journal_name": "Shared Name Journal",
+                "normalized_name": "shared name journal",
+            }
+        ]
+
+        with patch(
+            "aletheia_probe.cache_sync.db_writer.DataSourceManager"
+        ) as mock_dsm_class:
+            mock_dsm = DataSourceManager()
+            mock_dsm.db_path = memory_db
+            mock_dsm_class.return_value = mock_dsm
+
+            db_writer._batch_write_journals("legit_source", "legitimate", legitimate)
+            db_writer._batch_write_journals("watch_source", "predatory", watchlist)
+            # Re-sync of the legitimate source must not touch the watchlist row
+            db_writer._batch_write_journals("legit_source", "legitimate", legitimate)
+
+        with get_configured_connection(memory_db) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT ds.name, j.issn, j.publisher, sa.assessment
+                FROM journals j
+                JOIN data_sources ds ON j.source_id = ds.id
+                JOIN source_assessments sa
+                  ON sa.journal_id = j.id AND sa.source_id = j.source_id
+                WHERE j.normalized_name = ?
+                ORDER BY ds.name
+                """,
+                ("shared name journal",),
+            )
+            rows = cursor.fetchall()
+
+        assert rows == [
+            ("legit_source", "1234-5679", "Legit Publisher", "legitimate"),
+            ("watch_source", None, None, "predatory"),
+        ]
 
     @pytest.mark.asyncio
     async def test_db_writer_loop_with_duplicates_reporting(self, db_writer):
@@ -519,11 +580,15 @@ class TestAsyncDBWriter:
 
         with get_configured_connection(memory_db) as conn:
             cursor = conn.cursor()
+            cursor.execute("SELECT id FROM data_sources WHERE name = 'test_source'")
+            source_id = cursor.fetchone()[0]
 
             # Verify that malicious inputs are safely handled as literal strings
             for malicious_name in malicious_inputs:
                 # This should simply fail to find a match, not execute any malicious SQL
-                journal_ids = db_writer._get_journal_ids(cursor, [malicious_name])
+                journal_ids = db_writer._get_journal_ids(
+                    cursor, [malicious_name], source_id
+                )
                 assert len(journal_ids) == 0
 
             # Verify the database is still intact after all attempts

@@ -14,6 +14,10 @@ from ..enums import NameType, UpdateStatus, UpdateType
 from ..logging_config import get_detail_logger, get_status_logger
 
 
+# (normalized_name, source_id, display_name, issn, eissn, publisher)
+JournalUpsertRow = tuple[str, int, str, str | None, str | None, str | None]
+
+
 class AsyncDBWriter:
     """Handles database writes asynchronously to prevent blocking."""
 
@@ -185,17 +189,18 @@ class AsyncDBWriter:
         return source_id
 
     def _prepare_journal_batch_data(
-        self, journals: list[JournalDataDict]
+        self, journals: list[JournalDataDict], source_id: int
     ) -> tuple[
         list[str],
         set[str],
-        list[tuple[str, str, str | None, str | None, str | None]],
+        list[JournalUpsertRow],
         int,
     ]:
         """Prepare journal data for batch upsert.
 
         Args:
             journals: List of journal data dictionaries to process
+            source_id: Database ID of the data source owning these rows
 
         Returns:
             Tuple of (normalized_names, unique_names, upsert_records, total_records)
@@ -217,6 +222,7 @@ class AsyncDBWriter:
             journal_upserts.append(
                 (
                     normalized_name,
+                    source_id,
                     journal["journal_name"],
                     journal.get("issn"),
                     journal.get("eissn"),
@@ -234,9 +240,13 @@ class AsyncDBWriter:
     def _upsert_journals_batch(
         self,
         cursor: sqlite3.Cursor,
-        journal_upserts: list[tuple[str, str, str | None, str | None, str | None]],
+        journal_upserts: list[JournalUpsertRow],
     ) -> None:
         """Execute batch upsert of journals to database.
+
+        Rows are keyed by (normalized_name, source_id), so a source only ever
+        updates its own row and never overwrites another source's ISSN,
+        eISSN or publisher claim for the same normalized name.
 
         Args:
             cursor: Database cursor for executing queries
@@ -244,9 +254,10 @@ class AsyncDBWriter:
         """
         if journal_upserts:
             cursor.executemany(
-                """INSERT INTO journals (normalized_name, display_name, issn, eissn, publisher)
-                   VALUES (?, ?, ?, ?, ?)
-                   ON CONFLICT(normalized_name) DO UPDATE SET
+                """INSERT INTO journals
+                       (normalized_name, source_id, display_name, issn, eissn, publisher)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(normalized_name, source_id) DO UPDATE SET
                        display_name = excluded.display_name,
                        issn = excluded.issn,
                        eissn = excluded.eissn,
@@ -258,12 +269,14 @@ class AsyncDBWriter:
         self,
         cursor: sqlite3.Cursor,
         journals: list[JournalDataDict],
+        source_id: int,
     ) -> tuple[list[str], int, int]:
         """Prepare journal data and upsert to database.
 
         Args:
             cursor: Database cursor for executing queries
             journals: List of journal data dictionaries to upsert
+            source_id: Database ID of the data source owning these rows
 
         Returns:
             Tuple containing (normalized_names, unique_journals, total_input_records)
@@ -273,7 +286,7 @@ class AsyncDBWriter:
         )
 
         normalized_names, unique_names, journal_upserts, total_input = (
-            self._prepare_journal_batch_data(journals)
+            self._prepare_journal_batch_data(journals, source_id)
         )
 
         self.detail_logger.debug(
@@ -289,13 +302,14 @@ class AsyncDBWriter:
         return normalized_names, unique_journals, total_input
 
     def _get_journal_ids(
-        self, cursor: sqlite3.Cursor, normalized_names: list[str]
+        self, cursor: sqlite3.Cursor, normalized_names: list[str], source_id: int
     ) -> dict[str, int]:
-        """Retrieve journal IDs for the given normalized names.
+        """Retrieve this source's journal IDs for the given normalized names.
 
         Args:
             cursor: Database cursor for executing queries
             normalized_names: List of normalized journal names to look up
+            source_id: Database ID of the data source owning the rows
 
         Returns:
             Dictionary mapping normalized names to their database IDs
@@ -314,8 +328,8 @@ class AsyncDBWriter:
         # This pattern is verified by test_sql_injection_protection_in_get_journal_ids
         placeholders = ",".join("?" * len(normalized_names))
         cursor.execute(
-            f"SELECT id, normalized_name FROM journals WHERE normalized_name IN ({placeholders})",  # nosec B608
-            normalized_names,
+            f"SELECT id, normalized_name FROM journals WHERE source_id = ? AND normalized_name IN ({placeholders})",  # nosec B608
+            [source_id, *normalized_names],
         )
         journal_ids = {row[1]: row[0] for row in cursor.fetchall()}
         self.detail_logger.debug(
@@ -661,10 +675,10 @@ class AsyncDBWriter:
             Tuple of (unique_journals, total_input_records)
         """
         normalized_names, unique_journals, total_input_records = (
-            self._prepare_and_upsert_journals(cursor, journals)
+            self._prepare_and_upsert_journals(cursor, journals, source_id)
         )
 
-        existing_journals = self._get_journal_ids(cursor, normalized_names)
+        existing_journals = self._get_journal_ids(cursor, normalized_names, source_id)
 
         name_inserts, assessment_inserts, url_inserts = self._prepare_related_data(
             journals, existing_journals, source_id, source_name, list_type

@@ -10,6 +10,7 @@ import pytest
 from aletheia_probe.cache import RetractionCache
 from aletheia_probe.cache.connection_utils import get_configured_connection
 from aletheia_probe.cache.schema import init_database
+from tests.conftest import register_test_source
 
 
 @pytest.fixture
@@ -173,8 +174,9 @@ class TestCacheRetraction:
         with temp_cache.get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
-                """INSERT INTO journals (normalized_name, display_name) VALUES (?, ?)""",
-                ("test-journal", "Test Journal"),
+                """INSERT INTO journals (normalized_name, source_id, display_name)
+                   VALUES (?, ?, ?)""",
+                ("test-journal", register_test_source(cursor), "Test Journal"),
             )
             journal_id = cursor.lastrowid
             conn.commit()
@@ -257,8 +259,9 @@ class TestCacheRetraction:
         with temp_cache.get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
-                """INSERT INTO journals (normalized_name, display_name) VALUES (?, ?)""",
-                ("new-journal", "New Journal"),
+                """INSERT INTO journals (normalized_name, source_id, display_name)
+                   VALUES (?, ?, ?)""",
+                ("new-journal", register_test_source(cursor), "New Journal"),
             )
             journal_id = cursor.lastrowid
             conn.commit()
@@ -299,8 +302,9 @@ class TestCacheRetraction:
         with temp_cache.get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
-                """INSERT INTO journals (normalized_name, display_name) VALUES (?, ?)""",
-                ("test-journal", "Test Journal"),
+                """INSERT INTO journals (normalized_name, source_id, display_name)
+                   VALUES (?, ?, ?)""",
+                ("test-journal", register_test_source(cursor), "Test Journal"),
             )
             journal_id = cursor.lastrowid
             conn.commit()
@@ -340,8 +344,13 @@ class TestCacheRetraction:
         with temp_cache.get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
-                """INSERT INTO journals (normalized_name, display_name) VALUES (?, ?)""",
-                ("test-journal-corrupt", "Test Journal Corrupt"),
+                """INSERT INTO journals (normalized_name, source_id, display_name)
+                   VALUES (?, ?, ?)""",
+                (
+                    "test-journal-corrupt",
+                    register_test_source(cursor),
+                    "Test Journal Corrupt",
+                ),
             )
             journal_id = cursor.lastrowid
 

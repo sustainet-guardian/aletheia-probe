@@ -212,6 +212,28 @@ class TestCacheIntegrationJournalDataSource:
         )
         assert len(results) == 0
 
+    def test_remove_source_data_keeps_other_sources_same_name(self, temp_cache):
+        """Removing one source keeps another source's row for the same name."""
+        for name, source_type in (("removed", "predatory"), ("kept", "legitimate")):
+            temp_cache.data_source_manager.register_data_source(name, name, source_type)
+            add_test_journal_entry(
+                temp_cache.db_path,
+                JournalEntryData(
+                    source_name=name,
+                    assessment=AssessmentType(source_type),
+                    journal_name="Shared Journal",
+                    normalized_name="shared journal",
+                    issn="1234-5679" if name == "kept" else None,
+                ),
+            )
+
+        temp_cache.data_source_manager.remove_source_data("removed")
+
+        assert temp_cache.journal_cache.search_journals(source_name="removed") == []
+        kept = temp_cache.journal_cache.search_journals(source_name="kept")
+        assert len(kept) == 1
+        assert kept[0]["issn"] == "1234-5679"
+
     #
 
     def test_add_journal_entry_with_journal_entry_data(self, temp_cache):
@@ -344,11 +366,16 @@ class TestCacheIntegrationJournalDataSource:
         )
         add_test_journal_entry(temp_cache.db_path, entry2)
 
-        # Should handle duplicates gracefully
+        # Same normalized name from different sources stays separate (#1101)
         results = temp_cache.journal_cache.search_journals(
             normalized_name="same_normalized_name"
         )
-        assert len(results) == 1
+        assert len(results) == 2
+        assert {r["display_name"] for r in results} == {
+            "Journal Name 1",
+            "Journal Name 2",
+        }
+        assert len({r["source_id"] for r in results}) == 2
 
     def test_metadata_and_url_handling(self, temp_cache):
         """Test metadata and URL handling to improve coverage."""

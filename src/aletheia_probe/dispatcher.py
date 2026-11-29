@@ -282,9 +282,21 @@ class QueryDispatcher:
         if not normalized_name:
             return query_input
 
-        cache_ids = self.journal_cache.get_journal_identifiers_by_normalized_name(
+        claims = self.journal_cache.get_identifier_claims_by_normalized_name(
             normalized_name
         )
+        if claims.is_conflicting:
+            # The name maps to more than one identity in the cache; resolving it
+            # by name again (OpenAlex) cannot disambiguate, so do not enrich.
+            # The conflict itself is already reported as a warning by the lookup
+            # step in _normalize_for_dispatch, which always runs before this.
+            self.detail_logger.info(
+                f"Skipping identifier enrichment for '{query_input.raw_input}': "
+                f"conflicting source claims ({claims.describe()})"
+            )
+            return query_input
+
+        cache_ids = claims.to_identifiers()
         if cache_ids:
             self.detail_logger.debug(
                 f"Using cached identifiers for '{normalized_name}': {cache_ids}"

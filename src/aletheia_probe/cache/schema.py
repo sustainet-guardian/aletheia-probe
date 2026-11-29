@@ -9,8 +9,8 @@ from .connection_utils import get_configured_connection
 
 
 # Schema version constants
-SCHEMA_VERSION = 3  # Current schema version
-MIN_COMPATIBLE_VERSION = 3  # Minimum version this code can work with
+SCHEMA_VERSION = 4  # Current schema version
+MIN_COMPATIBLE_VERSION = 4  # Minimum version this code can work with
 
 
 class SchemaVersionError(Exception):
@@ -179,16 +179,21 @@ def init_database(db_path: Path) -> None:
                 description TEXT NOT NULL
             );
 
-            -- Core journals table (normalized, one entry per unique journal)
+            -- Core journals table: one entry per (normalized name, data source).
+            -- Each source keeps its own ISSN/eISSN/publisher claim; entries from
+            -- different sources sharing a normalized name are never merged.
             CREATE TABLE IF NOT EXISTS journals (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                normalized_name TEXT UNIQUE NOT NULL,
+                normalized_name TEXT NOT NULL,
+                source_id INTEGER NOT NULL,
                 display_name TEXT NOT NULL,
                 issn TEXT,
                 eissn TEXT,
                 publisher TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (source_id) REFERENCES data_sources(id) ON DELETE CASCADE,
+                UNIQUE(normalized_name, source_id)
             );
 
             -- Journal name variants and aliases
@@ -405,6 +410,7 @@ def init_database(db_path: Path) -> None:
             CREATE INDEX IF NOT EXISTS idx_journals_display_name_lower ON journals(LOWER(display_name));
             CREATE INDEX IF NOT EXISTS idx_journals_issn ON journals(issn);
             CREATE INDEX IF NOT EXISTS idx_journals_eissn ON journals(eissn);
+            CREATE INDEX IF NOT EXISTS idx_journals_source_id ON journals(source_id);
             CREATE INDEX IF NOT EXISTS idx_journal_names_name ON journal_names(name);
             CREATE INDEX IF NOT EXISTS idx_journal_names_journal_id ON journal_names(journal_id);
             CREATE INDEX IF NOT EXISTS idx_journal_urls_journal_id ON journal_urls(journal_id);
@@ -427,5 +433,5 @@ def init_database(db_path: Path) -> None:
         set_schema_version(
             db_path,
             SCHEMA_VERSION,
-            "Schema v3: acronym-level venue data with canonical, variants, and ISSN",
+            "Schema v4: per-source journal rows keyed by (normalized_name, source_id)",
         )

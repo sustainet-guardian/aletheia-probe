@@ -2,12 +2,21 @@
 """Venue lookup service for normalization candidates and identifiers."""
 
 from dataclasses import asdict, dataclass, field
+from typing import Any
 
 from .cache import AcronymCache, JournalCache
 from .constants import DEFAULT_ACRONYM_CONFIDENCE_MIN
+from .logging_config import get_detail_logger, get_status_logger
 from .models import QueryInput, VenueType
 from .normalizer import input_normalizer
 from .validation import validate_issn
+
+
+detail_logger = get_detail_logger()
+status_logger = get_status_logger()
+
+# Maximum distinct venue names taken from one ISSN reverse lookup.
+MAX_REVERSE_LOOKUP_NAMES = 5
 
 
 @dataclass
@@ -192,12 +201,19 @@ class VenueLookupService:
         ]
         for identifier in query_identifiers:
             rows = self.journal_cache.search_journals(issn=identifier)
-            for row in rows[:5]:
+            if len(rows) > 1:
+                self._log_identifier_reverse_hits(identifier, rows)
+
+            seen_names: set[str] = set()
+            for row in rows:
+                if len(seen_names) >= MAX_REVERSE_LOOKUP_NAMES:
+                    break
                 display_name = str(row.get("display_name") or "").strip()
                 candidate_name = self._normalize_name_for_lookup(display_name)
-                if not candidate_name:
+                if not candidate_name or candidate_name in seen_names:
                     continue
 
+                seen_names.add(candidate_name)
                 normalized_names.add(candidate_name)
                 row_issn = str(row.get("issn") or "").strip() or None
                 row_eissn = str(row.get("eissn") or "").strip() or None
@@ -216,6 +232,37 @@ class VenueLookupService:
                     eissn=row_eissn,
                 )
 
+    def _log_identifier_reverse_hits(
+        self, identifier: str, rows: list[dict[str, Any]]
+    ) -> None:
+        """Log ISSN reverse-lookup hits from more than one cache row.
+
+        Several sources listing the same ISSN under the same name is normal
+        and goes to the detail log. Different names for one ISSN mean the
+        sources disagree on what the ISSN identifies and are reported as a
+        user-visible warning.
+        """
+        sources_by_name: dict[str, list[str]] = {}
+        for row in rows:
+            display_name = str(row.get("display_name") or "").strip()
+            name = self._normalize_name_for_lookup(display_name) or display_name
+            assessments = str(row.get("source_assessments") or "unknown source")
+            sources_by_name.setdefault(name, []).append(assessments)
+
+        summary = "; ".join(
+            f"'{name}' ({', '.join(sources)})"
+            for name, sources in sorted(sources_by_name.items())
+        )
+        if len(sources_by_name) > 1:
+            status_logger.warning(
+                f"ISSN {identifier} is listed under {len(sources_by_name)} "
+                f"different names by {len(rows)} cache entries: {summary}"
+            )
+        else:
+            detail_logger.info(
+                f"ISSN {identifier} found in {len(rows)} cache entries: {summary}"
+            )
+
     def _add_journal_cache_candidates(
         self,
         normalized_name: str,
@@ -230,9 +277,19 @@ class VenueLookupService:
         if not normalized_name:
             return
 
-        exact_ids = self.journal_cache.get_journal_identifiers_by_normalized_name(
+        claims = self.journal_cache.get_identifier_claims_by_normalized_name(
             normalized_name
         )
+        if claims.is_conflicting:
+            status_logger.warning(
+                f"Data sources disagree on the identifiers of '{normalized_name}' "
+                f"({claims.source_count} sources) - {claims.describe()}. "
+                f"The name may denote different venues; cached identifiers are "
+                f"not used."
+            )
+            return
+
+        exact_ids = claims.to_identifiers()
         if exact_ids:
             issn = exact_ids.get("issn")
             eissn = exact_ids.get("eissn")

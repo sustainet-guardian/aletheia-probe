@@ -1,10 +1,31 @@
 # SPDX-License-Identifier: MIT
 """Tests for the venue lookup service."""
 
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
+from aletheia_probe.cache import IdentifierClaims
 from aletheia_probe.lookup import VenueLookupService
 from aletheia_probe.models import VenueType
+
+
+def _claims(issn: str | None = None, eissn: str | None = None) -> IdentifierClaims:
+    """Build consistent single-source identifier claims for mocks."""
+    return IdentifierClaims(
+        normalized_name="test",
+        issns={issn: ["test_source"]} if issn else {},
+        eissns={eissn: ["test_source"]} if eissn else {},
+        source_count=1 if issn or eissn else 0,
+    )
+
+
+def _idle_acronym_cache() -> Mock:
+    """Acronym cache mock that resolves nothing."""
+    acronym_cache = Mock()
+    acronym_cache.get_full_name_for_acronym.return_value = None
+    acronym_cache.get_variant_match.return_value = None
+    acronym_cache.get_issns.return_value = []
+    acronym_cache.get_issn_match.return_value = None
+    return acronym_cache
 
 
 class TestVenueLookupService:
@@ -15,10 +36,9 @@ class TestVenueLookupService:
         acronym_cache = Mock()
         journal_cache = Mock()
 
-        journal_cache.get_journal_identifiers_by_normalized_name.return_value = {
-            "issn": "0028-0836",
-            "eissn": "1476-4687",
-        }
+        journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims(
+            issn="0028-0836", eissn="1476-4687"
+        )
         journal_cache.search_journals.return_value = [
             {"display_name": "Nature", "issn": "0028-0836", "eissn": "1476-4687"}
         ]
@@ -55,7 +75,7 @@ class TestVenueLookupService:
         acronym_cache = Mock()
         journal_cache = Mock()
 
-        journal_cache.get_journal_identifiers_by_normalized_name.return_value = None
+        journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims()
         journal_cache.search_journals.return_value = []
 
         acronym_cache.get_full_name_for_acronym.return_value = (
@@ -79,11 +99,11 @@ class TestVenueLookupService:
         acronym_cache = Mock()
         journal_cache = Mock()
 
-        journal_cache.get_journal_identifiers_by_normalized_name.side_effect = (
+        journal_cache.get_identifier_claims_by_normalized_name.side_effect = (
             lambda name: (
-                {"issn": "0219-5259", "eissn": "1793-6802"}
+                _claims(issn="0219-5259", eissn="1793-6802")
                 if name == "advances in complex systems"
-                else None
+                else _claims()
             )
         )
         acronym_cache.get_full_name_for_acronym.return_value = (
@@ -109,7 +129,7 @@ class TestVenueLookupService:
         acronym_cache = Mock()
         journal_cache = Mock()
 
-        journal_cache.get_journal_identifiers_by_normalized_name.return_value = None
+        journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims()
         journal_cache.search_journals.side_effect = (
             lambda normalized_name=None, issn=None: (
                 [
@@ -148,7 +168,7 @@ class TestVenueLookupService:
         acronym_cache = Mock()
         journal_cache = Mock()
 
-        journal_cache.get_journal_identifiers_by_normalized_name.return_value = None
+        journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims()
         journal_cache.search_journals.side_effect = (
             lambda normalized_name=None, issn=None: (
                 [
@@ -184,10 +204,9 @@ class TestVenueLookupService:
         acronym_cache = Mock()
         journal_cache = Mock()
 
-        journal_cache.get_journal_identifiers_by_normalized_name.return_value = {
-            "issn": "0028-0836",
-            "eissn": "1476-4687",
-        }
+        journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims(
+            issn="0028-0836", eissn="1476-4687"
+        )
         journal_cache.search_journals.return_value = [
             {
                 "display_name": "capitalism, nature, socialism",
@@ -212,3 +231,88 @@ class TestVenueLookupService:
         assert "1476-4687" in result.eissns
         assert all(c.source != "journal_cache_search" for c in result.candidates)
         journal_cache.search_journals.assert_not_called()
+
+    def test_lookup_conflicting_identifier_claims_are_not_used(self):
+        """Sources disagreeing on a name's ISSN yield no identifiers and a warning."""
+        journal_cache = Mock()
+        journal_cache.get_identifier_claims_by_normalized_name.return_value = (
+            IdentifierClaims(
+                normalized_name="shared name",
+                issns={
+                    "0028-0836": ["legit_list"],
+                    "1234-5679": ["predatory_list"],
+                },
+                source_count=2,
+            )
+        )
+        journal_cache.search_journals.return_value = []
+
+        service = VenueLookupService(
+            acronym_cache=_idle_acronym_cache(),
+            journal_cache=journal_cache,
+        )
+        with patch("aletheia_probe.lookup.status_logger") as status_logger:
+            result = service.lookup("Shared Name", VenueType.JOURNAL)
+
+        assert result.issns == []
+        assert all(c.source != "journal_cache_exact" for c in result.candidates)
+        status_logger.warning.assert_called_once()
+        message = status_logger.warning.call_args.args[0]
+        assert "disagree" in message
+        assert "legit_list" in message
+        assert "predatory_list" in message
+
+    def test_lookup_reverse_identifier_warns_on_different_names(self):
+        """One ISSN listed under different names by several sources is warned."""
+        journal_cache = Mock()
+        journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims()
+        journal_cache.search_journals.return_value = [
+            {
+                "display_name": "Real Journal",
+                "issn": "0219-5259",
+                "source_assessments": "legitimate:doaj",
+            },
+            {
+                "display_name": "Other Journal",
+                "issn": "0219-5259",
+                "source_assessments": "predatory:bealls",
+            },
+        ]
+
+        service = VenueLookupService(
+            acronym_cache=_idle_acronym_cache(),
+            journal_cache=journal_cache,
+        )
+        with patch("aletheia_probe.lookup.status_logger") as status_logger:
+            result = service.lookup("0219-5259", VenueType.JOURNAL)
+
+        assert "real journal" in result.normalized_names
+        assert "other journal" in result.normalized_names
+        status_logger.warning.assert_called_once()
+        message = status_logger.warning.call_args.args[0]
+        assert "2 different names" in message
+        assert "legitimate:doaj" in message
+        assert "predatory:bealls" in message
+
+    def test_lookup_reverse_identifier_same_name_from_several_sources(self):
+        """Several sources listing an ISSN under one name is not a warning."""
+        journal_cache = Mock()
+        journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims()
+        journal_cache.search_journals.return_value = [
+            {
+                "display_name": "Real Journal",
+                "issn": "0219-5259",
+                "source_assessments": f"legitimate:source_{i}",
+            }
+            for i in range(7)
+        ]
+
+        service = VenueLookupService(
+            acronym_cache=_idle_acronym_cache(),
+            journal_cache=journal_cache,
+        )
+        with patch("aletheia_probe.lookup.status_logger") as status_logger:
+            result = service.lookup("0219-5259", VenueType.JOURNAL)
+
+        assert "real journal" in result.normalized_names
+        status_logger.warning.assert_not_called()

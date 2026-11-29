@@ -12,15 +12,34 @@ The journal assessment tool uses a normalized SQLite database schema to handle m
 ```sql
 CREATE TABLE journals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    normalized_name TEXT UNIQUE NOT NULL,  -- Primary identifier
-    display_name TEXT NOT NULL,            -- Best/preferred display name
-    issn TEXT,                             -- Primary ISSN
-    eissn TEXT,                            -- Electronic ISSN
-    publisher TEXT,
+    normalized_name TEXT NOT NULL,         -- Normalized venue name
+    source_id INTEGER NOT NULL,            -- Data source owning this row
+    display_name TEXT NOT NULL,            -- Display name as given by the source
+    issn TEXT,                             -- Print ISSN claimed by this source
+    eissn TEXT,                            -- Electronic ISSN claimed by this source
+    publisher TEXT,                        -- Publisher claimed by this source
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (source_id) REFERENCES data_sources(id) ON DELETE CASCADE,
+    UNIQUE(normalized_name, source_id)
 );
 ```
+
+**One row per (normalized name, data source).** Two sources listing the same
+normalized name get two rows, each carrying only that source's own ISSN,
+eISSN, publisher, names and URLs. Rows are never merged across sources, because
+equal normalized names do not prove the same real-world venue: a name-only
+watchlist must not inherit an ISSN another source wrote (#1101).
+
+Consequences for readers:
+- Backends query with their own `source_name`, so they only see their own claim.
+- Source-independent lookups (`JournalCache.get_identifier_claims_by_normalized_name`,
+  ISSN reverse lookup in `lookup.py`) may get several rows and must reconcile
+  them. Multiple hits are always logged; conflicting identifiers (different
+  ISSNs for one name, or different names for one ISSN) are reported as a
+  warning and conflicting identifiers are not used.
+- ISSNs resolved at query time via OpenAlex are stored under the dedicated
+  data source `identifier_enrichment_openalex`.
 
 ### 2. Journal Names Table (for aliases/variants)
 ```sql
@@ -205,6 +224,7 @@ For performance optimization:
 CREATE INDEX idx_journals_normalized_name ON journals(normalized_name);
 CREATE INDEX idx_journals_issn ON journals(issn);
 CREATE INDEX idx_journals_eissn ON journals(eissn);
+CREATE INDEX idx_journals_source_id ON journals(source_id);
 CREATE INDEX idx_journal_names_name ON journal_names(name);
 CREATE INDEX idx_journal_names_journal_id ON journal_names(journal_id);
 CREATE INDEX idx_journal_urls_journal_id ON journal_urls(journal_id);
@@ -220,9 +240,9 @@ CREATE INDEX idx_article_retractions_expires ON article_retractions(expires_at);
 ## Benefits of This Design
 
 ### 1. **Proper Normalization**
-- Each journal exists once with a canonical normalized name
-- Multiple sources can reference the same journal
-- No duplicate entries for the same journal
+- Each source's claim about a venue is stored separately (one row per normalized name and source)
+- Identity across sources is reconciled at lookup time, never silently at insert time
+- No duplicate entries for the same name within one source
 
 ### 2. **Cross-Source Analysis**
 - Multiple sources can assess the same journal
@@ -247,39 +267,38 @@ CREATE INDEX idx_article_retractions_expires ON article_retractions(expires_at);
 ### 6. **Performance**
 - Comprehensive indexing for fast lookups
 - Efficient queries via normalized structure
-- Deduplication happens at insert time
+- Deduplication within a source happens at insert time
 
 ## Example Queries
 
 ### Find journals assessed by multiple sources:
 ```sql
-SELECT j.display_name, COUNT(sa.source_id) as source_count
+SELECT j.normalized_name, COUNT(DISTINCT j.source_id) as source_count
 FROM journals j
-JOIN source_assessments sa ON j.id = sa.journal_id
-GROUP BY j.id
-HAVING COUNT(sa.source_id) > 1;
+GROUP BY j.normalized_name
+HAVING COUNT(DISTINCT j.source_id) > 1;
 ```
 
 ### Find conflicting assessments:
 ```sql
-SELECT j.display_name,
+SELECT j.normalized_name,
        GROUP_CONCAT(ds.name || ':' || sa.assessment) as assessments
 FROM journals j
 JOIN source_assessments sa ON j.id = sa.journal_id
 JOIN data_sources ds ON sa.source_id = ds.id
-GROUP BY j.id
+GROUP BY j.normalized_name
 HAVING COUNT(DISTINCT sa.assessment) > 1;
 ```
 
 ### Get weighted confidence score:
 ```sql
-SELECT j.display_name,
+SELECT j.normalized_name,
        SUM(sa.confidence * ds.authority_level) / SUM(ds.authority_level) as weighted_confidence
 FROM journals j
 JOIN source_assessments sa ON j.id = sa.journal_id
 JOIN data_sources ds ON sa.source_id = ds.id
 WHERE sa.assessment = 'predatory'
-GROUP BY j.id;
+GROUP BY j.normalized_name;
 ```
 
 ## Database Location
