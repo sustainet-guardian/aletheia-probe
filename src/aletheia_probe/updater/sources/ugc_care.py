@@ -11,7 +11,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout
 from ...cache import DataSourceManager
 from ...config import get_config_manager
 from ...enums import AssessmentType
-from ...logging_config import get_detail_logger, get_status_logger
+from ...logging_config import describe_exception, get_detail_logger, get_status_logger
 from ...normalizer import input_normalizer
 from ..core import DataSource
 from ..utils import deduplicate_journals
@@ -69,7 +69,9 @@ class UgcCareListSource(DataSource):
                         return []
                     html_content = await response.text()
         except (ClientError, TimeoutError) as e:
-            status_logger.error(f"    {self.get_name()}: Failed to fetch data - {e}")
+            status_logger.error(
+                f"    {self.get_name()}: Failed to fetch data - {describe_exception(e)}"
+            )
             return []
 
         entries = self._parse_entries(html_content)
@@ -103,7 +105,7 @@ class UgcCareListSource(DataSource):
             normalized = input_normalizer.normalize(clean_title)
         except Exception as e:
             detail_logger.debug(
-                f"{self.get_name()}: Failed to normalize title '{clean_title}' - {e}"
+                f"{self.get_name()}: Failed to normalize title '{clean_title}' - {describe_exception(e)}"
             )
             return None
 

@@ -5,7 +5,7 @@ import asyncio
 import zipfile
 from pathlib import Path
 
-from ....logging_config import get_detail_logger
+from ....logging_config import describe_exception, get_detail_logger
 
 
 detail_logger = get_detail_logger()
@@ -82,11 +82,15 @@ class ArchiveExtractor:
             return str(extract_dir)
 
         except zipfile.BadZipFile as e:
-            detail_logger.error(f"Invalid or corrupted ZIP file: {e}")
+            detail_logger.error(
+                f"Invalid or corrupted ZIP file: {describe_exception(e)}"
+            )
             return None
         except ValueError as e:
-            detail_logger.error(f"Security violation during ZIP extraction: {e}")
+            detail_logger.error(
+                f"Security violation during ZIP extraction: {describe_exception(e)}"
+            )
             return None
         except Exception as e:
-            detail_logger.error(f"Error extracting ZIP: {e}")
+            detail_logger.error(f"Error extracting ZIP: {describe_exception(e)}")
             return None

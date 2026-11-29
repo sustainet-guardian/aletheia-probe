@@ -12,7 +12,7 @@ from typing import Any
 from aiohttp import ClientError, ClientSession
 
 from ...enums import AssessmentType
-from ...logging_config import get_detail_logger, get_status_logger
+from ...logging_config import describe_exception, get_detail_logger, get_status_logger
 from ...normalizer import input_normalizer
 
 
@@ -126,10 +126,10 @@ async def _fetch_kscien_rest_data(
             raise
         except Exception as e:
             detail_logger.error(
-                f"Error fetching Kscien {publication_type} REST page {page}: {e}"
+                f"Error fetching Kscien {publication_type} REST page {page}: {describe_exception(e)}"
             )
             status_logger.error(
-                f"    {get_name()}: Error fetching REST page {page} - {e}"
+                f"    {get_name()}: Error fetching REST page {page} - {describe_exception(e)}"
             )
             break
 
@@ -199,7 +199,7 @@ async def _fetch_kscien_rest_page(
         except (ClientError, TimeoutError) as e:
             if attempt >= KSCIEN_REST_MAX_ATTEMPTS:
                 raise ValueError(
-                    f"Kscien REST page {page} failed after {attempt} attempts: {e}"
+                    f"Kscien REST page {page} failed after {attempt} attempts: {describe_exception(e)}"
                 ) from e
             await _sleep_before_retry(page, attempt, get_name, error=e)
             continue
@@ -231,10 +231,10 @@ async def _sleep_before_retry(
         )
     elif error is not None:
         detail_logger.warning(
-            f"Kscien REST page {page} failed with {error}; retrying in {delay:.1f}s"
+            f"Kscien REST page {page} failed with {describe_exception(error)}; retrying in {delay:.1f}s"
         )
         status_logger.warning(
-            f"    {get_name()}: REST page {page} failed, retrying - {error}"
+            f"    {get_name()}: REST page {page} failed, retrying - {describe_exception(error)}"
         )
 
     await asyncio.sleep(delay)

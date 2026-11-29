@@ -8,7 +8,7 @@ from aiohttp import ClientSession, ClientTimeout
 
 from ...cache import DataSourceManager
 from ...enums import AssessmentType
-from ...logging_config import get_detail_logger, get_status_logger
+from ...logging_config import describe_exception, get_detail_logger, get_status_logger
 from ..core import DataSource
 from .kscien_helpers import (
     KSCIEN_LIST_PAGE_URL,
@@ -130,9 +130,11 @@ class KscienGenericSource(DataSource):
             return unique_publications
         except Exception as e:
             detail_logger.error(
-                f"Error in fetch_data for Kscien {self.publication_type}: {e}"
+                f"Error in fetch_data for Kscien {self.publication_type}: {describe_exception(e)}"
             )
-            status_logger.error(f"    {self.get_name()}: Fetch failed - {e}")
+            status_logger.error(
+                f"    {self.get_name()}: Fetch failed - {describe_exception(e)}"
+            )
             return []
 
 

@@ -15,7 +15,7 @@ from urllib.parse import urlencode, urlparse
 from ...cache import DataSourceManager
 from ...config import get_config_manager
 from ...enums import AssessmentType
-from ...logging_config import get_detail_logger, get_status_logger
+from ...logging_config import describe_exception, get_detail_logger, get_status_logger
 from ...normalizer import input_normalizer
 from ..core import DataSource
 from ..utils import deduplicate_journals
@@ -238,7 +238,7 @@ class CoreConferenceSource(_CorePortalSourceBase):
                 normalized = input_normalizer.normalize(title)
             except Exception as e:
                 detail_logger.debug(
-                    f"{self.get_name()}: Failed to normalize title '{title}' - {e}"
+                    f"{self.get_name()}: Failed to normalize title '{title}' - {describe_exception(e)}"
                 )
                 continue
 
@@ -303,7 +303,7 @@ class CoreJournalSource(_CorePortalSourceBase):
                 normalized = input_normalizer.normalize(title)
             except Exception as e:
                 detail_logger.debug(
-                    f"{self.get_name()}: Failed to normalize title '{title}' - {e}"
+                    f"{self.get_name()}: Failed to normalize title '{title}' - {describe_exception(e)}"
                 )
                 continue
 

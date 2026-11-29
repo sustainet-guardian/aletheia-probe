@@ -21,7 +21,7 @@ from defusedxml.common import DefusedXmlException
 from ...cache import DataSourceManager
 from ...config import get_config_manager
 from ...enums import AssessmentType
-from ...logging_config import get_detail_logger, get_status_logger
+from ...logging_config import describe_exception, get_detail_logger, get_status_logger
 from ...normalizer import input_normalizer
 from ..core import DataSource
 
@@ -195,7 +195,7 @@ class DblpVenueSource(DataSource):
                 detail_logger.exception("Failed to parse existing DBLP dump")
                 raise ValueError(
                     f"Local DBLP dump {self.dump_path} is not a readable gzip XML "
-                    f"dump ({e}). Remove it and replace it with a fresh copy: "
+                    f"dump ({describe_exception(e)}). Remove it and replace it with a fresh copy: "
                     f"{self._manual_download_hint()}"
                 ) from e
 

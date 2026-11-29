@@ -13,7 +13,7 @@ from typing import Any
 from ...cache import DataSourceManager
 from ...config import get_config_manager
 from ...enums import AssessmentType
-from ...logging_config import get_detail_logger, get_status_logger
+from ...logging_config import describe_exception, get_detail_logger, get_status_logger
 from ...normalizer import input_normalizer
 from ...risk_calculator import calculate_retraction_risk_level
 from ..core import DataSource
@@ -155,7 +155,7 @@ class RetractionWatchSource(DataSource):
             detail_logger.error("Git clone timed out after 5 minutes")
             return None
         except Exception as e:
-            detail_logger.error(f"Error cloning repository: {e}")
+            detail_logger.error(f"Error cloning repository: {describe_exception(e)}")
             return None
 
     async def _parse_and_aggregate_csv(self, csv_path: Path) -> list[dict[str, Any]]:
@@ -268,7 +268,9 @@ class RetractionWatchSource(DataSource):
             detail_logger.info(f"Processed {records_processed} retraction records")
 
         except Exception as e:
-            status_logger.error(f"    {self.get_name()}: Error parsing CSV - {e}")
+            status_logger.error(
+                f"    {self.get_name()}: Error parsing CSV - {describe_exception(e)}"
+            )
             return 0
 
         return articles_cached
@@ -335,7 +337,9 @@ class RetractionWatchSource(DataSource):
                 )
                 return
         except Exception as e:
-            detail_logger.debug(f"Failed to normalize journal '{journal}': {e}")
+            detail_logger.debug(
+                f"Failed to normalize journal '{journal}': {describe_exception(e)}"
+            )
             return
 
         # Parse retraction date

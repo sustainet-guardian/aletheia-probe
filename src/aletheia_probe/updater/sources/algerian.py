@@ -11,7 +11,7 @@ from aiohttp import ClientSession, ClientTimeout
 from ...cache import DataSourceManager
 from ...config import get_config_manager
 from ...enums import AssessmentType, EntryType
-from ...logging_config import get_detail_logger, get_status_logger
+from ...logging_config import describe_exception, get_detail_logger, get_status_logger
 from ..core import DataSource
 from ..utils import deduplicate_journals
 from .algerian_helpers import ArchiveDownloader, ArchiveExtractor, PDFTextExtractor
@@ -103,10 +103,10 @@ class AlgerianMinistrySource(DataSource):
                     break  # Stop after first successful year
             except Exception as e:
                 status_logger.warning(
-                    f"    {self.get_name()}: Failed to fetch data for {year}: {e}"
+                    f"    {self.get_name()}: Failed to fetch data for {year}: {describe_exception(e)}"
                 )
                 detail_logger.exception(
-                    f"Algerian Ministry: Detailed error for {year}: {e}"
+                    f"Algerian Ministry: Detailed error for {year}: {describe_exception(e)}"
                 )
 
         if not all_journals:
@@ -248,9 +248,11 @@ class AlgerianMinistrySource(DataSource):
                         f"Extracted {len(entries)} {entry_type.value}s from {pdf_file.name}"
                     )
                 except Exception as e:
-                    detail_logger.error(f"Error processing PDF {pdf_file}: {e}")
+                    detail_logger.error(
+                        f"Error processing PDF {pdf_file}: {describe_exception(e)}"
+                    )
                     status_logger.error(
-                        f"    {self.get_name()}: Error processing PDF {pdf_file.name} - {e}"
+                        f"    {self.get_name()}: Error processing PDF {pdf_file.name} - {describe_exception(e)}"
                     )
 
         return all_entries
