@@ -154,7 +154,7 @@ class DataSourceProcessingConfig(BaseModel):
             "eissn": ["eissn", "e-issn"],
             "publisher": ["publisher"],
             "status": ["active or inactive"],
-            "quality_flag": ["discontinued", "quality"],
+            "quality_flag": ["discontinued"],
             "source_type": ["source type"],
             "coverage": ["coverage"],
             "open_access": ["open access"],

@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed `aletheia-probe status` hiding the data state of empty backends: the `📭 no data` marker could never be printed, so an enabled backend that was never synced looked exactly like a ready one (`✅ name (enabled, cached)`). Backends that sync into the cache now always show `📊 has data (N entries)` or `📭 no data`.
 - Fixed sync errors being logged without a reason: updater sources logged caught exceptions as `{e}`, which is empty for e.g. `TimeoutError`, producing lines such as `ugc_care_cloned: Failed to fetch data - `. Error messages now always include the exception type (#1120).
 - Fixed every command overwriting the log file: `.aletheia-probe/aletheia-probe.log` was opened with `mode="w"`, so e.g. `aletheia-probe status` after a `sync` deleted the sync's detail log. Each run still starts a new file, but the logs of the five previous runs are kept as `aletheia-probe.log.1` … `.5` (#1121).
+- Fixed the Scopus quality flag column not being detected in current Elsevier exports: the mapping required a header containing both "discontinued" and "quality", but `ext_list_Oct_2026.xlsx` names the column `Titles Discontinued by Scopus`, so `quality_flagged` metadata was never set. The column is now matched by "discontinued" alone, which also covers the older header (#1122).
 
 ### Notes
 
