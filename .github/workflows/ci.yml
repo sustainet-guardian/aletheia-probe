@@ -174,16 +174,19 @@ jobs:
       run: |
         bandit -r src/ -ll
 
-    # safety scans the whole environment, including the runner's preinstalled
-    # build tooling.  Upgrade setuptools so the scan is not failed by an
-    # advisory against a version this project neither pins nor ships.
+    # The scan covers the whole environment, including the runner's
+    # preinstalled build tooling.  Upgrade setuptools so the scan is not
+    # failed by an advisory against a version this project neither pins nor
+    # ships.
     - name: Upgrade build tooling before scanning
       run: |
         python -m pip install --upgrade setuptools wheel
 
+    # safety runs from its own virtual environment so its dependency pins do
+    # not hold back packages of the scanned environment.
     - name: Run safety check
       run: |
-        safety check
+        scripts/scan-dependencies.sh
 
   build:
     name: Build Package
