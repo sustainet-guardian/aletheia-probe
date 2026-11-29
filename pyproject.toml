@@ -72,7 +72,6 @@ dev = [
     "types-aiofiles>=23.0.0",
     "types-openpyxl>=3.0.0",
     "bandit>=1.7.0",
-    "safety>=3.0.0",
 ]
 
 release = [

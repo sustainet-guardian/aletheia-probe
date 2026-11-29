@@ -260,15 +260,12 @@ else
 fi
 
 # Check for vulnerable dependencies
-if command -v safety > /dev/null 2>&1; then
-    print_info "Checking for vulnerable dependencies..."
-    if safety check > /dev/null 2>&1; then
-        print_status 0 "No known vulnerable dependencies found"
-    else
-        print_warning "Vulnerable dependencies detected - review with: safety check"
-    fi
+# (safety runs from its own temporary virtual environment, see the script)
+print_info "Checking for vulnerable dependencies..."
+if scripts/scan-dependencies.sh > /dev/null 2>&1; then
+    print_status 0 "No known vulnerable dependencies found"
 else
-    print_warning "safety not installed - dependency vulnerability scanning skipped"
+    print_warning "Vulnerable dependencies detected (or scan unavailable) - review with: scripts/scan-dependencies.sh"
 fi
 
 echo ""

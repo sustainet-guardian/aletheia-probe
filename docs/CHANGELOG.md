@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Fixed `register_data_source` orphaning a source's update history on re-sync: it used `INSERT OR REPLACE`, which deleted and recreated the row on a name conflict, handing it a new `AUTOINCREMENT` id and orphaning every `source_updates` row written under the old one — silently losing update history and defeating the freshness check (#1112).
+- Fixed the CI dependency scan failing on the scanner's own dependencies: `safety` pins `filelock<4.0`, so installed alongside the project it held `filelock` on vulnerable versions (13 advisories). `safety` is no longer a dev dependency; `scripts/scan-dependencies.sh` runs it from its own virtual environment against a frozen package list of the project environment.
 
 ### Notes
 
