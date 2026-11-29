@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed the CI dependency scan failing on the scanner's own dependencies: `safety` pins `filelock<4.0`, so installed alongside the project it held `filelock` on vulnerable versions (13 advisories). `safety` is no longer a dev dependency; `scripts/scan-dependencies.sh` runs it from its own virtual environment against a frozen package list of the project environment.
 - Fixed `aletheia-probe status` hiding the data state of empty backends: the `📭 no data` marker could never be printed, so an enabled backend that was never synced looked exactly like a ready one (`✅ name (enabled, cached)`). Backends that sync into the cache now always show `📊 has data (N entries)` or `📭 no data`.
 - Fixed sync errors being logged without a reason: updater sources logged caught exceptions as `{e}`, which is empty for e.g. `TimeoutError`, producing lines such as `ugc_care_cloned: Failed to fetch data - `. Error messages now always include the exception type (#1120).
+- Fixed every command overwriting the log file: `.aletheia-probe/aletheia-probe.log` was opened with `mode="w"`, so e.g. `aletheia-probe status` after a `sync` deleted the sync's detail log. Each run still starts a new file, but the logs of the five previous runs are kept as `aletheia-probe.log.1` … `.5` (#1121).
 
 ### Notes
 

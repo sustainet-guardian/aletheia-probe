@@ -21,6 +21,10 @@ from pathlib import Path
 DETAIL_LOGGER_NAME = "aletheia_probe.detail"
 STATUS_LOGGER_NAME = "aletheia_probe.status"
 
+# Number of previous runs whose log files are kept next to the current one
+# (aletheia-probe.log.1 is the previous run, .2 the one before, ...).
+LOG_BACKUP_COUNT = 5
+
 # The QueueListener owning the file handler, plus the lock guarding it.
 # Kept at module level so it can be drained at exit and replaced on re-setup;
 # a listener that is merely started and forgotten loses every record still
@@ -100,8 +104,15 @@ def setup_logging(log_dir: Path | None = None) -> tuple[logging.Logger, logging.
     root_logger.handlers.clear()
 
     # ── Real file handler (runs in the QueueListener thread, not the event loop) ──
-    # Mode 'w' overwrites the file each time
-    file_handler = logging.FileHandler(log_file, mode="w", encoding="utf-8")
+    # Each run starts a fresh log file; the previous runs' files are shifted to
+    # aletheia-probe.log.1 ... .LOG_BACKUP_COUNT instead of being overwritten,
+    # so e.g. a `status` call right after a `sync` keeps the sync's details.
+    # maxBytes=0: no size-based rotation within a run.
+    file_handler = logging.handlers.RotatingFileHandler(
+        log_file, maxBytes=0, backupCount=LOG_BACKUP_COUNT, encoding="utf-8"
+    )
+    if log_file.stat().st_size > 0:
+        file_handler.doRollover()
     file_handler.setLevel(logging.DEBUG)
     file_formatter = logging.Formatter(
         "%(asctime)s - %(name)s - %(levelname)s - %(message)s",

@@ -184,6 +184,14 @@ type .aletheia-probe\aletheia-probe.log
 tail -50 .aletheia-probe/aletheia-probe.log
 ```
 
+Each command starts a new log file. The logs of the five previous commands are
+kept as `aletheia-probe.log.1` (previous command) to `aletheia-probe.log.5`, so
+running e.g. `aletheia-probe status` after a `sync` does not lose the sync's log:
+
+```bash
+cat .aletheia-probe/aletheia-probe.log.1
+```
+
 **The log file shows:**
 - Detailed backend execution steps
 - Network connection attempts

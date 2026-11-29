@@ -13,6 +13,7 @@ import pytest
 
 from aletheia_probe.logging_config import (
     DETAIL_LOGGER_NAME,
+    LOG_BACKUP_COUNT,
     STATUS_LOGGER_NAME,
     describe_exception,
     get_detail_logger,
@@ -216,31 +217,35 @@ class TestSetupLogging:
             # Should NOT contain full logger name in console output
             assert DETAIL_LOGGER_NAME not in console_output
 
-    def test_log_file_overwrite_mode(self, temp_log_dir) -> None:
-        """Test that log file is overwritten on each setup (mode='w')."""
+    def _run(self, log_dir, message) -> None:
+        """Simulate one CLI invocation writing a single message."""
+        detail_logger, _ = setup_logging(log_dir)
+        detail_logger.info(message)
+        shutdown_logging()
+
+    def test_each_run_starts_new_log_file(self, temp_log_dir) -> None:
+        """A new run starts a fresh file and keeps the previous run's log."""
         log_file = temp_log_dir / "aletheia-probe.log"
 
-        # First setup and write
-        detail_logger1, _ = setup_logging(temp_log_dir)
-        detail_logger1.info("First message")
-        shutdown_logging()
-        first_content = log_file.read_text()
-        assert "First message" in first_content
+        self._run(temp_log_dir, "First message")
+        self._run(temp_log_dir, "Second message")
 
-        # Reset logging
-        for handler in detail_logger1.handlers[:]:
-            handler.close()
-        detail_logger1.handlers.clear()
+        current = log_file.read_text()
+        previous = (temp_log_dir / "aletheia-probe.log.1").read_text()
+        assert "Second message" in current
+        assert "First message" not in current
+        assert "First message" in previous
 
-        # Second setup and write
-        detail_logger2, _ = setup_logging(temp_log_dir)
-        detail_logger2.info("Second message")
-        shutdown_logging()
-        second_content = log_file.read_text()
+    def test_only_last_runs_are_kept(self, temp_log_dir) -> None:
+        """At most LOG_BACKUP_COUNT previous runs are kept."""
+        for run in range(LOG_BACKUP_COUNT + 2):
+            self._run(temp_log_dir, f"run {run} message")
 
-        # First message should not be in second content (file was overwritten)
-        assert "First message" not in second_content
-        assert "Second message" in second_content
+        backups = sorted(temp_log_dir.glob("aletheia-probe.log.*"))
+        assert len(backups) == LOG_BACKUP_COUNT
+        oldest = (temp_log_dir / f"aletheia-probe.log.{LOG_BACKUP_COUNT}").read_text()
+        assert "run 1 message" in oldest
+        assert "run 0 message" not in "".join(b.read_text() for b in backups)
 
     def test_setup_logging_creates_directory_if_not_exists(self, tmp_path) -> None:
         """Test that setup_logging creates log directory if it doesn't exist."""
