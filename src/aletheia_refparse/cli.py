@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from .bibitem import parse_bibitem_file
+from .biblatex import parse_biblatex_file
 from .bibtex import parse_bib_file
 from .record import SourceRecord
 
@@ -86,4 +87,29 @@ def bibitem2jsonl(argv: Sequence[str] | None = None) -> int:
         "bibitem2jsonl",
         "Convert the \\bibitem entries of a .tex or .bbl file to one line of JSON.",
         lambda path, _strict: parse_bibitem_file(path),
+    )
+
+
+def _parse_bbl(path: Path) -> SourceRecord:
+    """Read a `.bbl` file: biblatex format if it has the biblatex header, else bibitem."""
+    head = path.read_bytes()[:400]
+    if b"biblatex bbl format" in head:
+        return parse_biblatex_file(path)
+    return parse_bibitem_file(path)
+
+
+def bbl2jsonl(argv: Sequence[str] | None = None) -> int:
+    """Run the command for `.bbl` files (biblatex or BibTeX style).
+
+    Args:
+        argv: Command-line arguments (without the program name), or None.
+
+    Returns:
+        The exit status.
+    """
+    return _run(
+        argv,
+        "bbl2jsonl",
+        "Convert a .bbl file to one line of JSON.",
+        lambda path, _allow: _parse_bbl(path),
     )
