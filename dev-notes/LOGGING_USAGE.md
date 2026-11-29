@@ -127,7 +127,9 @@ async def assess_journal(journal_name: str):
 
 By default, logs are written to: `.aletheia-probe/aletheia-probe.log` (in the current working directory, alongside `cache.db`)
 
-The log file is overwritten on each run to prevent unbounded growth.
+Each run starts a new log file. The files of the previous runs are kept as
+`aletheia-probe.log.1` (previous run) up to `aletheia-probe.log.5`; older ones
+are deleted, so disk usage stays bounded.
 
 ## Example Output
 
