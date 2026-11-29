@@ -16,6 +16,7 @@ from typing import Any
 
 from pybtex import errors as pybtex_errors  # type: ignore
 from pybtex.database import parse_file  # type: ignore
+from pybtex.scanner import PybtexError  # type: ignore
 
 from .identity import identity_basis
 from .record import Entry, SourceRecord, sha256_of_bytes
@@ -98,36 +99,53 @@ def _entry_from_bibtex(entry: Any, key: str, source_file: str, sha: str) -> Entr
     )
 
 
-def parse_bib_file(path: Path, *, strict: bool = True) -> SourceRecord:
+def _parse(path: Path, strict: bool) -> Any:
+    original = pybtex_errors.strict
+    pybtex_errors.set_strict_mode(strict)
+    try:
+        return parse_file(str(path), bib_format="bibtex")
+    finally:
+        pybtex_errors.set_strict_mode(original)
+
+
+def parse_bib_file(path: Path, *, allow_relaxed: bool = True) -> SourceRecord:
     """Parse one BibTeX file.
 
-    The default is strict. Relaxed mode also accepts syntax errors and recovers
-    from them silently (pybtex only prints a warning), so entries can be merged
-    or lost without an error. Relaxed mode is therefore only used on request,
-    and the output records which mode was used.
+    The file is first read strictly. If that fails and `allow_relaxed` is True,
+    it is read in pybtex's relaxed mode, and the record is marked
+    `parse_mode="relaxed"` with the reason in `parse_note`. Relaxed mode recovers
+    from syntax errors silently (pybtex only prints a warning), so entries can be
+    merged or lost. The mark makes such files visible in the output.
 
     Args:
         path: Path of the `.bib` file.
-        strict: If True (the default), any BibTeX problem raises an error.
+        allow_relaxed: If False, a file that is not strictly valid raises an error.
 
     Returns:
         A SourceRecord with one Entry per BibTeX entry, in file order.
 
     Raises:
         OSError: If the file cannot be read.
-        pybtex.scanner.PybtexError: If the file cannot be parsed.
+        pybtex.scanner.PybtexError: If the file cannot be parsed (strictly, or
+            relaxed when that is allowed).
     """
     data = path.read_bytes()
     sha = sha256_of_bytes(data)
-    original = pybtex_errors.strict
-    pybtex_errors.set_strict_mode(strict)
+    note: str | None = None
     try:
-        bib = parse_file(str(path), bib_format="bibtex")
-    finally:
-        pybtex_errors.set_strict_mode(original)
-    mode = "strict" if strict else "relaxed"
+        bib = _parse(path, strict=True)
+        mode = "strict"
+    except PybtexError as error:
+        if not allow_relaxed:
+            raise
+        note = f"strict parse failed: {type(error).__name__}: {error}"
+        bib = _parse(path, strict=False)
+        mode = "relaxed"
     record = SourceRecord(
-        extraction_method="bib", parser_version=PARSER_VERSION, parse_mode=mode
+        extraction_method="bib",
+        parser_version=PARSER_VERSION,
+        parse_mode=mode,
+        parse_note=note,
     )
     for key, entry in bib.entries.items():
         record.entries.append(_entry_from_bibtex(entry, key, path.name, sha))

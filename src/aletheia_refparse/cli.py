@@ -33,13 +33,13 @@ def _run(
     )
     if strict_option:
         parser.add_argument(
-            "--relaxed",
+            "--strict",
             action="store_true",
-            help="accept BibTeX syntax errors (recovery is silent; recorded as relaxed)",
+            help="fail on a BibTeX file that is not strictly valid (no relaxed fallback)",
         )
     args = parser.parse_args(argv)
     try:
-        record = parse(args.input, not bool(getattr(args, "relaxed", False)))
+        record = parse(args.input, not bool(getattr(args, "strict", False)))
     except (OSError, ValueError) as error:
         sys.stderr.write(f"{prog}: {args.input}: {error}\n")
         return 1
@@ -67,7 +67,7 @@ def bib2jsonl(argv: Sequence[str] | None = None) -> int:
         argv,
         "bib2jsonl",
         "Convert a BibTeX file to one line of normalized JSON.",
-        lambda path, strict: parse_bib_file(path, strict=strict),
+        lambda path, allow_relaxed: parse_bib_file(path, allow_relaxed=allow_relaxed),
         strict_option=True,
     )
 

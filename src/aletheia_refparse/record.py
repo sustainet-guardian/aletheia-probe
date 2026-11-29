@@ -70,6 +70,7 @@ class SourceRecord:
     entries: list[Entry] = field(default_factory=list)
     nocite_star: bool = False
     parse_mode: str | None = None  # "strict" or "relaxed", for BibTeX
+    parse_note: str | None = None  # why a fallback was used, for BibTeX
 
     def to_dict(self) -> dict[str, Any]:
         """Return the JSON-serializable form of the record."""
@@ -82,6 +83,8 @@ class SourceRecord:
         }
         if self.parse_mode is not None:
             data["parse_mode"] = self.parse_mode
+        if self.parse_note is not None:
+            data["parse_note"] = self.parse_note
         return data
 
     def to_json_line(self) -> str:

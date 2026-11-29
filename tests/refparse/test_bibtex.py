@@ -77,8 +77,24 @@ def test_clean_latex(raw: str, expected: str) -> None:
     assert clean_latex(raw) == expected
 
 
-def test_invalid_bibtex_raises_instead_of_skipping(tmp_path: Path) -> None:
+def test_invalid_bibtex_raises_when_relaxed_is_not_allowed(tmp_path: Path) -> None:
     path = tmp_path / "broken.bib"
     path.write_text("@article{broken, title = {unclosed\n", encoding="utf-8")
     with pytest.raises(PybtexError):
-        parse_bib_file(path)
+        parse_bib_file(path, allow_relaxed=False)
+
+
+def test_invalid_bibtex_is_read_relaxed_and_marked(tmp_path: Path) -> None:
+    path = tmp_path / "broken.bib"
+    path.write_text("@article{broken, title = {unclosed\n", encoding="utf-8")
+    record = parse_bib_file(path)
+    assert record.parse_mode == "relaxed"
+    assert record.parse_note is not None
+    assert "strict parse failed" in record.parse_note
+    assert [entry.key for entry in record.entries] == ["broken"]
+
+
+def test_valid_bibtex_is_marked_strict() -> None:
+    record = parse_bib_file(FIXTURES / "sample.bib")
+    assert record.parse_mode == "strict"
+    assert record.parse_note is None
