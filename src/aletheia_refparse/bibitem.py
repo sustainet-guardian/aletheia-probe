@@ -102,7 +102,9 @@ def find_bibitems(text: str) -> list[BibitemItem]:
     """
     env = _ENV_RE.search(text)
     if env is None:
-        raise ValueError("no thebibliography environment found")
+        raise ValueError(
+            "no complete thebibliography environment (missing \\begin or \\end)"
+        )
     body = _strip_comments(env.group(0))
     matches = list(_ITEM_RE.finditer(body))
     items: list[BibitemItem] = []

@@ -98,3 +98,15 @@ def test_valid_bibtex_is_marked_strict() -> None:
     record = parse_bib_file(FIXTURES / "sample.bib")
     assert record.parse_mode == "strict"
     assert record.parse_note is None
+
+
+def test_windows_1252_bibtex_is_read(tmp_path: Path) -> None:
+    path = tmp_path / "cp1252.bib"
+    path.write_bytes(
+        b"@article{k1, title = {\x91Quoted\x92 title}, journal = {Journal X}, "
+        b"year = {2001}}\n"
+    )
+    record = parse_bib_file(path)
+    assert record.parse_mode == "strict"
+    assert record.entries[0].fields["journal"] == "Journal X"
+    assert record.entries[0].fields["title"] == "‘Quoted’ title"

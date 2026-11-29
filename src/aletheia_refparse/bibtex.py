@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from pybtex import errors as pybtex_errors  # type: ignore
-from pybtex.database import parse_file  # type: ignore
+from pybtex.database import parse_string  # type: ignore
 from pybtex.scanner import PybtexError  # type: ignore
 
 from .identity import identity_basis
@@ -99,11 +99,23 @@ def _entry_from_bibtex(entry: Any, key: str, source_file: str, sha: str) -> Entr
     )
 
 
-def _parse(path: Path, strict: bool) -> Any:
+def decode_bibtex(data: bytes) -> str:
+    """Decode a BibTeX file: UTF-8 first, then Windows-1252, which never fails.
+
+    Many older bibliographies are Windows-1252 (e.g. 0x91 is a typographic quote).
+    The fallback is fixed, so the result does not depend on the machine.
+    """
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("cp1252", errors="replace")
+
+
+def _parse(data: bytes, strict: bool) -> Any:
     original = pybtex_errors.strict
     pybtex_errors.set_strict_mode(strict)
     try:
-        return parse_file(str(path), bib_format="bibtex")
+        return parse_string(decode_bibtex(data), bib_format="bibtex")
     finally:
         pybtex_errors.set_strict_mode(original)
 
@@ -133,13 +145,13 @@ def parse_bib_file(path: Path, *, allow_relaxed: bool = True) -> SourceRecord:
     sha = sha256_of_bytes(data)
     note: str | None = None
     try:
-        bib = _parse(path, strict=True)
+        bib = _parse(data, strict=True)
         mode = "strict"
     except PybtexError as error:
         if not allow_relaxed:
             raise
         note = f"strict parse failed: {type(error).__name__}: {error}"
-        bib = _parse(path, strict=False)
+        bib = _parse(data, strict=False)
         mode = "relaxed"
     record = SourceRecord(
         extraction_method="bib",
