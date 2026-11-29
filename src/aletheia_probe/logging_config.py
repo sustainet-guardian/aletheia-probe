@@ -111,8 +111,15 @@ def setup_logging(log_dir: Path | None = None) -> tuple[logging.Logger, logging.
     file_handler = logging.handlers.RotatingFileHandler(
         log_file, maxBytes=0, backupCount=LOG_BACKUP_COUNT, encoding="utf-8"
     )
-    if log_file.stat().st_size > 0:
-        file_handler.doRollover()
+    try:
+        if log_file.stat().st_size > 0:
+            file_handler.doRollover()
+    except OSError:
+        # Another aletheia-probe process started in the same directory is
+        # rotating the same files right now. Its rotation already moves the
+        # previous run aside; a failed rollover must not abort this run. The
+        # handler reopens its file on the first record.
+        pass
     file_handler.setLevel(logging.DEBUG)
     file_formatter = logging.Formatter(
         "%(asctime)s - %(name)s - %(levelname)s - %(message)s",
