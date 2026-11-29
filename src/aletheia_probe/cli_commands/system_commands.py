@@ -143,9 +143,12 @@ def register_system_commands(main: click.Group, context: CoreCommandContext) -> 
                 mode = os.environ.get(mode_env, "remote").strip().lower() or "remote"
                 status_text = status_text[:-1] + f", mode={mode})"
 
-            if backend_type in ("cached", "api_cached") and (has_data or entry_count):
+            # entry_count is only reported for backends that sync into the cache;
+            # show their data state even when empty, so an enabled but never
+            # synced backend is not mistaken for a ready one.
+            if entry_count is not None:
                 status_text += f" {data_icon} {'has data' if has_data else 'no data'}"
-                if entry_count is not None and entry_count > 0:
+                if entry_count > 0:
                     status_text += f" ({entry_count:,} entries)"
                 if last_updated:
                     status_text += f" (updated: {last_updated})"

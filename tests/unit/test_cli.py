@@ -814,6 +814,49 @@ class TestStatusCommand:
             "opencitations_analyzer (enabled, api_cached, mode=remote)" in result.output
         )
 
+    def test_status_command_shows_data_state_of_synced_backends(
+        self, runner, mock_cache_sync_manager
+    ):
+        """Report data state for synced backends, including empty ones."""
+        mock_status = {
+            "sync_in_progress": False,
+            "backends": {
+                "with_data": {
+                    "enabled": True,
+                    "has_data": True,
+                    "entry_count": 1234,
+                    "type": "cached",
+                    "last_updated": "2026-11-01",
+                },
+                "empty_source": {
+                    "enabled": True,
+                    "has_data": False,
+                    "entry_count": 0,
+                    "type": "cached",
+                    "last_updated": None,
+                },
+                "api_only": {
+                    "enabled": True,
+                    "has_data": False,
+                    "type": "api_cached",
+                },
+            },
+        }
+        mock_cache_sync_manager.get_sync_status.return_value = mock_status
+
+        result = runner.invoke(main, ["status"])
+
+        assert result.exit_code == 0
+        lines = {
+            name: next(line for line in result.output.splitlines() if name in line)
+            for name in ("with_data", "empty_source", "api_only")
+        }
+        assert "has data (1,234 entries) (updated: 2026-11-01)" in lines["with_data"]
+        assert lines["empty_source"].endswith(
+            "empty_source (enabled, cached) 📭 no data"
+        )
+        assert "data" not in lines["api_only"]
+
     def test_status_command_sync_in_progress(self, runner, mock_cache_sync_manager):
         """Test status command when sync is in progress."""
         mock_status = {"sync_in_progress": True, "backends": {}}

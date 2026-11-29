@@ -140,22 +140,25 @@ aletheia-probe sync
 aletheia-probe status
 ```
 
-**Expected output:**
+**Expected output** (excerpt):
 ```
-Aletheia-Probe Status
-=====================
-Configuration: Active
-Database: Connected (12 backends enabled)
-Cache: 125,431 journals cached
-Last sync: 2024-10-15 14:30:22
+Cache Synchronization Status
+========================================
+✅ No sync in progress
 
 Backend Status:
-✅ doaj: 22,184 journals
-✅ bealls: 2,891 publishers
-✅ retraction_watch: 8,539 journals
-✅ algerian_ministry: 3,312 journals
-...
+  ✅ algerian_ministry (enabled, cached) 📊 has data (3,312 entries) (updated: ...)
+  ✅ bealls (enabled, cached) 📊 has data (2,891 entries) (updated: ...)
+  ✅ dblp_venues (enabled, cached) 📭 no data
+  ✅ openalex_analyzer (enabled, api_cached, mode=remote)
+  ...
 ```
+
+`✅` means the backend is enabled; `📊 has data` / `📭 no data` shows whether
+it holds synced data. Backends that query an API at assessment time (such as
+`openalex_analyzer`) have no synced data and show no data state. Backends that
+read a file you provide (Scopus, DOAJ, DBLP) stay at `📭 no data` until the
+file is in place, see [Manually Provided Data Sources](manual-data-sources.md).
 
 ## Basic Usage
 
