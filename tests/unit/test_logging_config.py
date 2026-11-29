@@ -247,6 +247,21 @@ class TestSetupLogging:
         assert "run 1 message" in oldest
         assert "run 0 message" not in "".join(b.read_text() for b in backups)
 
+    def test_concurrent_rotation_does_not_abort_setup(self, temp_log_dir) -> None:
+        """A rollover racing with another process does not break logging."""
+        log_file = temp_log_dir / "aletheia-probe.log"
+        self._run(temp_log_dir, "First message")
+
+        # Another process renamed/removed a log file during this rollover
+        with patch.object(
+            logging.handlers.RotatingFileHandler,
+            "doRollover",
+            side_effect=FileNotFoundError("aletheia-probe.log.5"),
+        ):
+            self._run(temp_log_dir, "Second message")
+
+        assert "Second message" in log_file.read_text()
+
     def test_setup_logging_creates_directory_if_not_exists(self, tmp_path) -> None:
         """Test that setup_logging creates log directory if it doesn't exist."""
         non_existent_dir = tmp_path / "new_logs" / "nested"
