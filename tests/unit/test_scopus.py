@@ -237,6 +237,89 @@ class TestScopusSource:
                 )
 
     @pytest.mark.asyncio
+    async def test_fetch_data_2026_header_layout(self):
+        """The 2026 export's 'Titles Discontinued by Scopus' column is mapped."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            data_dir = Path(tmpdir)
+            test_file = data_dir / "ext_list_Oct_2026.xlsx"
+
+            wb = Workbook()
+            ws = wb.active
+            assert ws is not None  # Type assertion for mypy
+            ws.title = "Scopus Sources Oct. 2026"
+            # Column subset and order of ext_list_Oct_2026.xlsx
+            ws.append(
+                [
+                    "Sourcerecord ID",
+                    "Source Title",
+                    "ISSN",
+                    "EISSN",
+                    "Active or Inactive",
+                    "Coverage",
+                    "Titles Discontinued by Scopus",
+                    "Open Access Status",
+                    "Source Type",
+                    "Related Title 1",
+                    "Publisher",
+                ]
+            )
+            ws.append(
+                [
+                    1,
+                    "Regular Journal",
+                    "12345679",
+                    "",
+                    "Active",
+                    "2020-2026",
+                    "",
+                    "",
+                    "Journal",
+                    "Some Related Title",
+                    "Regular Publisher",
+                ]
+            )
+            ws.append(
+                [
+                    2,
+                    "Discontinued Journal",
+                    "15455971",
+                    "",
+                    "Active",
+                    "2018-2020",
+                    "Discontinued by Scopus",
+                    "",
+                    "Journal",
+                    "",
+                    "Other Publisher",
+                ]
+            )
+            wb.save(test_file)
+            wb.close()
+
+            source = ScopusSource(data_dir=data_dir)
+
+            with patch(
+                "aletheia_probe.normalizer.input_normalizer.normalize"
+            ) as mock_normalize:
+                mock_normalize.side_effect = lambda name: QueryInput(
+                    raw_input=name,
+                    normalized_venue=NormalizedVenueInput(
+                        original_text=name,
+                        name=name.lower(),
+                        venue_type=VenueType.JOURNAL,
+                    ),
+                )
+                data = await source.fetch_data()
+
+            by_name = {j["journal_name"]: j for j in data}
+            assert set(by_name) == {"Regular Journal", "Discontinued Journal"}
+            assert by_name["Regular Journal"]["publisher"] == "Regular Publisher"
+            assert "quality_flagged" not in by_name["Regular Journal"]["metadata"]
+            flagged = by_name["Discontinued Journal"]["metadata"]
+            assert flagged["quality_flagged"] is True
+            assert flagged["quality_flag_reason"] == "Discontinued by Scopus"
+
+    @pytest.mark.asyncio
     async def test_fetch_data_missing_columns(self):
         """Test fetch_data handles missing required columns gracefully."""
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -121,16 +121,10 @@ class ScopusSource(DataSource):
                     if field_name in col_indices:
                         continue
 
-                    if field_name == "quality_flag":
-                        # Special case: quality_flag needs both "discontinued" AND "quality"
-                        if all(keyword in header_lower for keyword in possible_headers):
+                    for possible_header in possible_headers:
+                        if possible_header in header_lower:
                             col_indices[field_name] = i
-                    else:
-                        # Regular case: match any of the possible headers
-                        for possible_header in possible_headers:
-                            if possible_header in header_lower:
-                                col_indices[field_name] = i
-                                break
+                            break
         return col_indices
 
     def _validate_and_normalize_issn(
