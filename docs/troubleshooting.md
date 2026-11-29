@@ -201,8 +201,8 @@ cat .aletheia-probe/aletheia-probe.log.1
 
 ### Before Reporting Issues
 
-1. **Check the log file**: `~/.aletheia-probe/aletheia-probe.log`
-2. **Try verbose mode**: `aletheia-probe --verbose "Journal Name"`
+1. **Check the log file**: `.aletheia-probe/aletheia-probe.log` in the directory where you ran the command
+2. **Try verbose mode**: `aletheia-probe journal --verbose "Journal Name"`
 3. **Check status**: `aletheia-probe status`
 4. **Search existing issues**: [GitHub Issues](https://github.com/sustainet-guardian/aletheia-probe/issues)
 5. **Update data**: `aletheia-probe sync`
@@ -220,7 +220,7 @@ uname -a  # Linux/macOS or systeminfo on Windows
 cat .aletheia-probe/aletheia-probe.log
 
 # Reproduce issue with verbose output
-aletheia-probe --verbose "Problematic Journal Name"
+aletheia-probe journal --verbose "Problematic Journal Name"
 
 # Backend status
 aletheia-probe status
