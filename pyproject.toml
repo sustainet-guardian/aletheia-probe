@@ -84,6 +84,8 @@ release = [
 
 [project.scripts]
 aletheia-probe = "aletheia_probe.cli:main"
+bib2jsonl = "aletheia_refparse.cli:bib2jsonl"
+bibitem2jsonl = "aletheia_refparse.cli:bibitem2jsonl"
 
 [tool.setuptools.packages.find]
 where = ["src"]

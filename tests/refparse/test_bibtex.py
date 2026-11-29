@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: MIT
+"""Tests for the BibTeX reader (synthetic fixtures only)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from pybtex.scanner import PybtexError  # type: ignore
+
+from aletheia_refparse.bibtex import clean_latex, parse_bib_file
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_entries_in_file_order_with_keys() -> None:
+    record = parse_bib_file(FIXTURES / "sample.bib")
+    assert [entry.key for entry in record.entries] == [
+        "alpha2020",
+        "beta2021",
+        "gamma2022",
+    ]
+    assert record.extraction_method == "bib"
+
+
+def test_article_with_doi_is_identified_by_doi() -> None:
+    entry = parse_bib_file(FIXTURES / "sample.bib").entries[0]
+    assert entry.entry_type == "article"
+    assert entry.fields["doi"] == "10.1234/example.2020.001"
+    assert entry.fields["issn"] == "0138-9130"
+    assert entry.identity_basis == "doi"
+    assert entry.field_origin["doi"] == "structured"
+
+
+def test_latex_braces_and_escapes_are_cleaned() -> None:
+    entry = parse_bib_file(FIXTURES / "sample.bib").entries[0]
+    assert entry.fields["title"] == "A Study of Things & Other Things"
+
+
+def test_conference_without_doi_is_name_only() -> None:
+    entry = parse_bib_file(FIXTURES / "sample.bib").entries[1]
+    assert entry.entry_type == "inproceedings"
+    assert entry.fields["booktitle"] == "Proceedings of the Example Conference"
+    assert entry.identity_basis == "name_only"
+
+
+def test_arxiv_eprint_is_recorded() -> None:
+    entry = parse_bib_file(FIXTURES / "sample.bib").entries[2]
+    assert entry.fields["arxiv_id"] == "2201.12345"
+    assert entry.identity_basis == "arxiv"
+
+
+def test_absent_fields_are_null_and_marked_absent() -> None:
+    entry = parse_bib_file(FIXTURES / "sample.bib").entries[2]
+    assert entry.fields["doi"] is None
+    assert entry.field_origin["doi"] == "absent"
+
+
+def test_source_hash_is_stable() -> None:
+    first = parse_bib_file(FIXTURES / "sample.bib").entries[0].source_sha256
+    second = parse_bib_file(FIXTURES / "sample.bib").entries[0].source_sha256
+    assert first == second
+    assert len(first) == 64
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("{A} \\& {B}", "A & B"),
+        ("Tilde~here", "Tilde here"),
+        ("  spaced   out  ", "spaced out"),
+        ("50\\% of \\$5", "50% of $5"),
+    ],
+)
+def test_clean_latex(raw: str, expected: str) -> None:
+    assert clean_latex(raw) == expected
+
+
+def test_invalid_bibtex_raises_instead_of_skipping(tmp_path: Path) -> None:
+    path = tmp_path / "broken.bib"
+    path.write_text("@article{broken, title = {unclosed\n", encoding="utf-8")
+    with pytest.raises(PybtexError):
+        parse_bib_file(path)
