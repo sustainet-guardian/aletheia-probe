@@ -110,13 +110,13 @@ doaj: Found journal list: doaj_journalcsv_20260810_2320_utf8.csv
 doaj: Processed 23294 journals
 ```
 
-In `aletheia-probe status`, note that `cached` is the backend *type*, not a
-data state. A backend holds data only if its line also carries the
-`📊 has data (N entries)` suffix:
+In `aletheia-probe status`, `✅` only means the backend is enabled, and
+`cached` is the backend *type*, not a data state. The data state follows as
+`📊 has data (N entries)` or `📭 no data`:
 
 ```
 ✅ doaj        (enabled, cached, mode=remote) 📊 has data (23,072 entries) (updated: ...)
-✅ dblp_venues (enabled, cached)          ← enabled, but no data
+✅ dblp_venues (enabled, cached) 📭 no data
 ```
 
 ---
