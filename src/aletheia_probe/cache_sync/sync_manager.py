@@ -16,7 +16,7 @@ from ..backends.protocols import DataSyncCapable
 from ..cache import AssessmentCache, DataSourceManager, OpenAlexCache, RetractionCache
 from ..config import get_config_manager
 from ..enums import UpdateStatus, UpdateType
-from ..logging_config import get_detail_logger, get_status_logger
+from ..logging_config import describe_exception, get_detail_logger, get_status_logger
 from ..updater import sync_utils as updater_sync_utils
 from .cache_cleanup_registry import CacheCleanupRegistry
 from .db_writer import AsyncDBWriter
@@ -153,7 +153,7 @@ class CacheSyncManager:
                 }
                 if show_progress:
                     self.status_logger.error(
-                        f"  {backend_name}: {type(e).__name__} - {e}"
+                        f"  {backend_name}: {describe_exception(e)}"
                     )
 
         self.detail_logger.debug(
@@ -478,7 +478,7 @@ class CacheSyncManager:
                 )
                 if show_progress:
                     self.status_logger.error(
-                        f"  {backend_name}: {type(e).__name__} - {e}"
+                        f"  {backend_name}: {describe_exception(e)}"
                     )
                 return {
                     "status": UpdateStatus.ERROR.value,

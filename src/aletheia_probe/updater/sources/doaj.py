@@ -9,7 +9,7 @@ from typing import Any
 
 from ...cache import DataSourceManager
 from ...enums import AssessmentType
-from ...logging_config import get_detail_logger, get_status_logger
+from ...logging_config import describe_exception, get_detail_logger, get_status_logger
 from ...normalizer import input_normalizer
 from ...validation import validate_issn
 from ..core import DataSource
@@ -214,7 +214,9 @@ class DOAJSource(DataSource):
                 else ""
             )
         except Exception as e:
-            detail_logger.debug(f"Failed to normalize DOAJ journal '{title}': {e}")
+            detail_logger.debug(
+                f"Failed to normalize DOAJ journal '{title}': {describe_exception(e)}"
+            )
             return None
 
         metadata: dict[str, Any] = {}
@@ -252,7 +254,7 @@ class DOAJSource(DataSource):
             return journals
         except Exception as e:
             status_logger.error(
-                f"    {self.get_name()}: Error loading journal list - {e}"
+                f"    {self.get_name()}: Error loading journal list - {describe_exception(e)}"
             )
             return []
 

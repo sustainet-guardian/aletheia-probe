@@ -168,6 +168,24 @@ def setup_logging(log_dir: Path | None = None) -> tuple[logging.Logger, logging.
     return detail_logger, status_logger
 
 
+def describe_exception(exc: BaseException) -> str:
+    """Describe an exception for a log message.
+
+    Includes the exception type, because exceptions such as ``TimeoutError``
+    often carry an empty message and would otherwise be logged without any
+    reason.
+
+    Args:
+        exc: The exception to describe
+
+    Returns:
+        ``"Type: message"``, or just ``"Type"`` if the message is empty
+    """
+    name = type(exc).__name__
+    message = str(exc).strip()
+    return f"{name}: {message}" if message else name
+
+
 def get_detail_logger() -> logging.Logger:
     """Get the detail logger for verbose technical logging.
 

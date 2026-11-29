@@ -2,7 +2,7 @@
 """Tests for UGC-CARE data sources."""
 
 from datetime import datetime, timedelta
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
@@ -210,3 +210,24 @@ def test_parse_included_group2_list_records(mocked_config):
     assert entries[0]["issn"] == "8888-1111"
     assert entries[1]["journal_name"] == "Cloned Two"
     assert entries[1]["issn"] == "9999-0000"
+
+
+async def test_fetch_failure_without_message_logs_exception_type(mocked_config):
+    """A fetch error with an empty message is still logged with a reason."""
+    source = UgcCareClonedSource()
+    session = MagicMock()
+    session.__aenter__.side_effect = TimeoutError()
+
+    with (
+        patch(
+            "aletheia_probe.updater.sources.ugc_care.ClientSession",
+            return_value=session,
+        ),
+        patch("aletheia_probe.updater.sources.ugc_care.status_logger") as mock_log,
+    ):
+        result = await source.fetch_data()
+
+    assert result == []
+    mock_log.error.assert_called_once_with(
+        "    ugc_care_cloned: Failed to fetch data - TimeoutError"
+    )

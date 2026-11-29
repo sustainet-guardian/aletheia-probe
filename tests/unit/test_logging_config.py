@@ -14,6 +14,7 @@ import pytest
 from aletheia_probe.logging_config import (
     DETAIL_LOGGER_NAME,
     STATUS_LOGGER_NAME,
+    describe_exception,
     get_detail_logger,
     get_status_logger,
     setup_logging,
@@ -464,3 +465,16 @@ class TestLoggerIntegration:
 
         assert detail_logger.propagate is False
         assert status_logger.propagate is False
+
+
+class TestDescribeException:
+    """Tests for describe_exception."""
+
+    def test_includes_type_and_message(self):
+        """Message-bearing exceptions are described as 'Type: message'."""
+        assert describe_exception(ValueError("bad value")) == "ValueError: bad value"
+
+    @pytest.mark.parametrize("exc", [TimeoutError(), OSError(""), RuntimeError("  ")])
+    def test_empty_message_falls_back_to_type(self, exc):
+        """Exceptions without a message still name their type."""
+        assert describe_exception(exc) == type(exc).__name__

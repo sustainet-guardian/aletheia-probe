@@ -10,7 +10,7 @@ from typing import Any
 
 from ...cache import DataSourceManager
 from ...enums import AssessmentType
-from ...logging_config import get_detail_logger, get_status_logger
+from ...logging_config import describe_exception, get_detail_logger, get_status_logger
 from ...normalizer import input_normalizer
 from ..core import DataSource
 
@@ -71,9 +71,13 @@ class CustomListSource(DataSource):
                 )
 
         except (json.JSONDecodeError, UnicodeDecodeError) as e:
-            status_logger.error(f"    {self.get_name()}: Decoding failed - {e}")
+            status_logger.error(
+                f"    {self.get_name()}: Decoding failed - {describe_exception(e)}"
+            )
         except csv.Error as e:
-            status_logger.error(f"    {self.get_name()}: CSV error - {e}")
+            status_logger.error(
+                f"    {self.get_name()}: CSV error - {describe_exception(e)}"
+            )
         except FileNotFoundError:
             status_logger.error(
                 f"    {self.get_name()}: File not found - {self.file_path}"
@@ -83,7 +87,9 @@ class CustomListSource(DataSource):
                 f"    {self.get_name()}: Permission denied - {self.file_path}"
             )
         except Exception as e:
-            status_logger.error(f"    {self.get_name()}: Failed to load file - {e}")
+            status_logger.error(
+                f"    {self.get_name()}: Failed to load file - {describe_exception(e)}"
+            )
 
         return journals
 
@@ -131,7 +137,9 @@ class CustomListSource(DataSource):
                         }
                     )
             except (ValueError, AttributeError, TypeError) as e:
-                detail_logger.debug(f"Failed to process journal entry: {e}")
+                detail_logger.debug(
+                    f"Failed to process journal entry: {describe_exception(e)}"
+                )
 
         return journals
 
@@ -179,7 +187,9 @@ class CustomListSource(DataSource):
                                 }
                             )
                     except (ValueError, AttributeError, TypeError) as e:
-                        detail_logger.debug(f"Failed to process CSV row: {e}")
+                        detail_logger.debug(
+                            f"Failed to process CSV row: {describe_exception(e)}"
+                        )
             return journals
 
         return await asyncio.to_thread(_read_csv_sync)

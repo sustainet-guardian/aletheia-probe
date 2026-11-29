@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 from ...cache import DataSourceManager
 from ...config import get_config_manager
 from ...enums import AssessmentType
-from ...logging_config import get_detail_logger, get_status_logger
+from ...logging_config import describe_exception, get_detail_logger, get_status_logger
 from ...normalizer import input_normalizer
 from ...validation import validate_issn
 from ..core import DataSource
@@ -115,7 +115,9 @@ def _build_journal_entry(
             else ""
         )
     except Exception as exc:
-        detail_logger.debug(f"pubmed_nlm: Normalization failed for '{title}': {exc}")
+        detail_logger.debug(
+            f"pubmed_nlm: Normalization failed for '{title}': {describe_exception(exc)}"
+        )
         return None
 
     return {
@@ -258,7 +260,7 @@ class PubMedNLMSource(DataSource):
             return text
         except (URLError, OSError, TimeoutError) as exc:
             status_logger.warning(
-                f"    {self.get_name()}: Failed to fetch {url} — {exc}"
+                f"    {self.get_name()}: Failed to fetch {url} — {describe_exception(exc)}"
             )
             return ""
 

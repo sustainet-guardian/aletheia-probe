@@ -13,7 +13,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout
 from ...cache import DataSourceManager
 from ...config import get_config_manager
 from ...enums import AssessmentType
-from ...logging_config import get_detail_logger, get_status_logger
+from ...logging_config import describe_exception, get_detail_logger, get_status_logger
 from ...normalizer import input_normalizer
 from ..core import DataSource
 from ..utils import deduplicate_journals
@@ -114,7 +114,7 @@ class PredatoryJournalsSource(DataSource):
                 )
             except (ClientError, asyncio.TimeoutError) as e:
                 status_logger.error(
-                    f"    {self.get_name()}: Failed to fetch journals - {e}"
+                    f"    {self.get_name()}: Failed to fetch journals - {describe_exception(e)}"
                 )
 
             # Fetch publishers list
@@ -129,7 +129,7 @@ class PredatoryJournalsSource(DataSource):
                 )
             except (ClientError, asyncio.TimeoutError) as e:
                 status_logger.error(
-                    f"    {self.get_name()}: Failed to fetch publishers - {e}"
+                    f"    {self.get_name()}: Failed to fetch publishers - {describe_exception(e)}"
                 )
 
         # Remove duplicates based on normalized name
@@ -180,7 +180,7 @@ class PredatoryJournalsSource(DataSource):
             )
         except ClientError as e:
             status_logger.error(
-                f"    {self.get_name()}: Error fetching {sheet_type} sheet - {e}"
+                f"    {self.get_name()}: Error fetching {sheet_type} sheet - {describe_exception(e)}"
             )
 
         return entries
@@ -218,7 +218,7 @@ class PredatoryJournalsSource(DataSource):
 
         except (ClientError, asyncio.TimeoutError) as e:
             status_logger.error(
-                f"    {self.get_name()}: Error discovering sheet URL - {e}"
+                f"    {self.get_name()}: Error discovering sheet URL - {describe_exception(e)}"
             )
 
         return None
@@ -249,7 +249,7 @@ class PredatoryJournalsSource(DataSource):
 
         except (csv.Error, ValueError, TypeError) as e:
             status_logger.error(
-                f"    {self.get_name()}: Error parsing CSV for {sheet_type} - {e}"
+                f"    {self.get_name()}: Error parsing CSV for {sheet_type} - {describe_exception(e)}"
             )
 
         return entries
@@ -403,7 +403,9 @@ class PredatoryJournalsSource(DataSource):
                 },
             }
         except (ValueError, TypeError, AttributeError) as e:
-            detail_logger.debug(f"Failed to normalize entry '{name}': {e}")
+            detail_logger.debug(
+                f"Failed to normalize entry '{name}': {describe_exception(e)}"
+            )
             return None
 
         if issn:

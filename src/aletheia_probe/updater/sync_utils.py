@@ -8,7 +8,7 @@ from ..cache import DataSourceManager
 from ..cache_sync.db_writer import AsyncDBWriter
 from ..data_models import JournalDataDict
 from ..enums import UpdateStatus, UpdateType
-from ..logging_config import get_detail_logger, get_status_logger
+from ..logging_config import describe_exception, get_detail_logger, get_status_logger
 from .core import DataSource
 
 
@@ -99,8 +99,10 @@ async def update_source_data(
         }
 
     except (ValueError, OSError, KeyError) as e:
-        detail_logger.error(f"Failed to update source {source_name}: {e}")
-        status_logger.error(f"    {source_name}: Error - {e}")
+        detail_logger.error(
+            f"Failed to update source {source_name}: {describe_exception(e)}"
+        )
+        status_logger.error(f"    {source_name}: Error - {describe_exception(e)}")
         data_source_manager.log_update(
             source_name,
             UpdateType.FULL.value,

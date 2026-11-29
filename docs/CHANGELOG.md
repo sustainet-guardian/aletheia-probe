@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed `register_data_source` orphaning a source's update history on re-sync: it used `INSERT OR REPLACE`, which deleted and recreated the row on a name conflict, handing it a new `AUTOINCREMENT` id and orphaning every `source_updates` row written under the old one — silently losing update history and defeating the freshness check (#1112).
 - Fixed the CI dependency scan failing on the scanner's own dependencies: `safety` pins `filelock<4.0`, so installed alongside the project it held `filelock` on vulnerable versions (13 advisories). `safety` is no longer a dev dependency; `scripts/scan-dependencies.sh` runs it from its own virtual environment against a frozen package list of the project environment.
 - Fixed `aletheia-probe status` hiding the data state of empty backends: the `📭 no data` marker could never be printed, so an enabled backend that was never synced looked exactly like a ready one (`✅ name (enabled, cached)`). Backends that sync into the cache now always show `📊 has data (N entries)` or `📭 no data`.
+- Fixed sync errors being logged without a reason: updater sources logged caught exceptions as `{e}`, which is empty for e.g. `TimeoutError`, producing lines such as `ugc_care_cloned: Failed to fetch data - `. Error messages now always include the exception type (#1120).
 
 ### Notes
 

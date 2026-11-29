@@ -10,7 +10,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout
 from ...cache import DataSourceManager
 from ...config import get_config_manager
 from ...enums import AssessmentType
-from ...logging_config import get_detail_logger, get_status_logger
+from ...logging_config import describe_exception, get_detail_logger, get_status_logger
 from ..core import DataSource
 from ..utils import deduplicate_journals
 from .bealls_helpers import BeallsHTMLParser
@@ -94,7 +94,7 @@ class BeallsListSource(DataSource):
                     )
                 except (ClientError, asyncio.TimeoutError) as e:
                     status_logger.error(
-                        f"    {self.get_name()}: Failed to fetch from {source_name} - {e}"
+                        f"    {self.get_name()}: Failed to fetch from {source_name} - {describe_exception(e)}"
                     )
 
         # Remove duplicates based on normalized name
@@ -139,7 +139,9 @@ class BeallsListSource(DataSource):
             detail_logger.error(f"Timeout fetching from {url}")
             status_logger.error(f"    {self.get_name()}: Timeout fetching from {url}")
         except ClientError as e:
-            detail_logger.error(f"Error fetching from {url}: {e}")
-            status_logger.error(f"    {self.get_name()}: Error - {e}")
+            detail_logger.error(f"Error fetching from {url}: {describe_exception(e)}")
+            status_logger.error(
+                f"    {self.get_name()}: Error - {describe_exception(e)}"
+            )
 
         return journals

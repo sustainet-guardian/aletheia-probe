@@ -10,7 +10,11 @@ import aiofiles
 from aiohttp import ClientError, ClientResponse, ClientSession, ServerTimeoutError
 
 from aletheia_probe.config import get_config_manager
-from aletheia_probe.logging_config import get_detail_logger, get_status_logger
+from aletheia_probe.logging_config import (
+    describe_exception,
+    get_detail_logger,
+    get_status_logger,
+)
 from aletheia_probe.retry_utils import async_retry_with_backoff
 
 
@@ -45,7 +49,9 @@ class ArchiveDownloader:
             detail_logger.debug("Using SSL context with certificate validation")
             return ssl_context
         except Exception as e:
-            status_logger.warning(f"Failed to create SSL context: {e}")
+            status_logger.warning(
+                f"Failed to create SSL context: {describe_exception(e)}"
+            )
             return False
 
     @async_retry_with_backoff(
@@ -203,7 +209,7 @@ class ArchiveDownloader:
 
         except (ClientError, ServerTimeoutError, asyncio.TimeoutError) as e:
             detail_logger.warning(
-                f"Algerian downloader: Retryable error downloading archive from {url}: {e}"
+                f"Algerian downloader: Retryable error downloading archive from {url}: {describe_exception(e)}"
             )
             status_logger.info(
                 f"    algerian_ministry: Download error (will retry): {type(e).__name__}"
@@ -211,9 +217,11 @@ class ArchiveDownloader:
             raise  # Let retry decorator handle it
         except Exception as e:
             detail_logger.error(
-                f"Algerian downloader: Non-retryable error downloading archive from {url}: {e}"
+                f"Algerian downloader: Non-retryable error downloading archive from {url}: {describe_exception(e)}"
             )
-            status_logger.warning(f"    algerian_ministry: Download failed: {e}")
+            status_logger.warning(
+                f"    algerian_ministry: Download failed: {describe_exception(e)}"
+            )
             return None
 
     async def _process_download_response(

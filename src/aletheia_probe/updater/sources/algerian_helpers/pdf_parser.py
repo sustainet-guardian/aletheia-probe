@@ -12,7 +12,7 @@ from aletheia_probe.enums import EntryType
 from aletheia_probe.normalizer import normalize_case
 
 from ....config import get_config_manager
-from ....logging_config import get_detail_logger, get_status_logger
+from ....logging_config import describe_exception, get_detail_logger, get_status_logger
 
 
 detail_logger = get_detail_logger()
@@ -51,7 +51,9 @@ class PDFTextExtractor:
         try:
             pdf_file = pdf_path.resolve()
         except (OSError, RuntimeError) as e:
-            detail_logger.error(f"Failed to resolve PDF path {pdf_path}: {e}")
+            detail_logger.error(
+                f"Failed to resolve PDF path {pdf_path}: {describe_exception(e)}"
+            )
             raise ValueError(f"Invalid PDF file path: {pdf_path}") from e
 
         # Security validations
@@ -92,18 +94,24 @@ class PDFTextExtractor:
             # Re-raise to caller (shouldn't happen after validation, but included for completeness)
             raise
         except PermissionError as e:
-            detail_logger.error(f"Permission denied reading PDF {pdf_file}: {e}")
+            detail_logger.error(
+                f"Permission denied reading PDF {pdf_file}: {describe_exception(e)}"
+            )
             raise
         except (
             pypdf.errors.PdfReadError,
             pypdf.errors.EmptyFileError,
             pypdf.errors.ParseError,
         ) as e:
-            detail_logger.error(f"Failed to parse PDF {pdf_file}: {e}")
+            detail_logger.error(
+                f"Failed to parse PDF {pdf_file}: {describe_exception(e)}"
+            )
             # Return empty list for PDF parsing errors to allow processing to continue
             return []
         except OSError as e:
-            detail_logger.error(f"I/O error reading PDF {pdf_file}: {e}")
+            detail_logger.error(
+                f"I/O error reading PDF {pdf_file}: {describe_exception(e)}"
+            )
             raise
 
         return entries
