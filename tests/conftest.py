@@ -21,6 +21,20 @@ from aletheia_probe.models import (
 
 
 @pytest.fixture(scope="function", autouse=True)
+def isolated_working_directory(tmp_path, monkeypatch):
+    """Run every test in its own temporary working directory.
+
+    The log file, the default cache database and the manual data directories
+    all live in ``.aletheia-probe/`` of the current working directory. Without
+    this, tests started from the repository root (e.g. CLI tests calling
+    ``setup_logging()``) write into and rotate the working copy's real log
+    files, and all pytest-xdist workers share one log file.
+    """
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+@pytest.fixture(scope="function", autouse=True)
 def isolated_test_cache(tmp_path):
     """
     Automatically provide an isolated test database path for every test.
