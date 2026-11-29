@@ -22,16 +22,24 @@ def _run(
     argv: Sequence[str] | None,
     prog: str,
     description: str,
-    parse: Callable[[Path], SourceRecord],
+    parse: Callable[[Path, bool], SourceRecord],
+    *,
+    strict_option: bool = False,
 ) -> int:
     parser = argparse.ArgumentParser(prog=prog, description=description)
     parser.add_argument("input", type=Path, help="file to read")
     parser.add_argument(
         "-o", "--output", type=Path, default=None, help="write here instead of stdout"
     )
+    if strict_option:
+        parser.add_argument(
+            "--relaxed",
+            action="store_true",
+            help="accept BibTeX syntax errors (recovery is silent; recorded as relaxed)",
+        )
     args = parser.parse_args(argv)
     try:
-        record = parse(args.input)
+        record = parse(args.input, not bool(getattr(args, "relaxed", False)))
     except (OSError, ValueError) as error:
         sys.stderr.write(f"{prog}: {args.input}: {error}\n")
         return 1
@@ -59,7 +67,8 @@ def bib2jsonl(argv: Sequence[str] | None = None) -> int:
         argv,
         "bib2jsonl",
         "Convert a BibTeX file to one line of normalized JSON.",
-        parse_bib_file,
+        lambda path, strict: parse_bib_file(path, strict=strict),
+        strict_option=True,
     )
 
 
@@ -76,5 +85,5 @@ def bibitem2jsonl(argv: Sequence[str] | None = None) -> int:
         argv,
         "bibitem2jsonl",
         "Convert the \\bibitem entries of a .tex or .bbl file to one line of JSON.",
-        parse_bibitem_file,
+        lambda path, _strict: parse_bibitem_file(path),
     )

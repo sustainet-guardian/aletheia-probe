@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
 """Identity basis of a reference entry.
 
-The identity basis says how an entry is identified. Only a DOI, an ISSN or an
-arXiv identifier is stable. A venue name alone is not (see the identity issues
-of aletheia-probe), so such entries are marked as `name_only`.
+The identity basis is a fact about the entry: which identifiers it carries.
+It does not say whether an entry may be assessed. That decision belongs to the
+assessment step.
 """
 
 from __future__ import annotations

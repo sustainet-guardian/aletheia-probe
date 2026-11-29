@@ -12,6 +12,7 @@ from aletheia_refparse.bibitem import (
     find_bibitems,
     parse_bibitem_file,
 )
+from aletheia_refparse.record import Entry
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -100,3 +101,104 @@ def test_invalid_issn_is_not_recorded(tmp_path: Path) -> None:
     )
     record = parse_bibitem_file(path)
     assert record.entries[0].fields["issn"] is None
+
+
+def _one_item(tmp_path: Path, body: str) -> Entry:
+    path = tmp_path / "one.tex"
+    path.write_text(
+        "\\begin{thebibliography}{1}\n" + body + "\n\\end{thebibliography}\n",
+        encoding="utf-8",
+    )
+    return parse_bibitem_file(path).entries[0]
+
+
+def test_bold_volume_after_quoted_title(tmp_path: Path) -> None:
+    entry = _one_item(
+        tmp_path,
+        "\\bibitem{btz} M.~Banados, C.~Teitelboim and J.~Zanelli, "
+        "``The Black hole,'' Phys.\\ Rev.\\ Lett.\\  {\\bf 69}, 1849 (1992).",
+    )
+    assert entry.fields["journal"] == "Phys. Rev. Lett."
+    assert entry.field_origin["journal"] == "heuristic"
+
+
+def test_color_command_is_removed(tmp_path: Path) -> None:
+    entry = _one_item(
+        tmp_path,
+        "\\bibitem{x} K.~Steinberg, {\\color{blue}Rev. Sci. Instrum. "
+        "\\textbf{83}, 024704 (2012).}",
+    )
+    assert entry.fields["journal"] == "Rev. Sci. Instrum."
+
+
+def test_macro_output_is_not_a_journal(tmp_path: Path) -> None:
+    entry = _one_item(
+        tmp_path,
+        "\\bibitem{m} \\bauthor{\\bsnm{Day}} \\bjournalBMJ \\bvolume299 "
+        "\\bpages663--665.",
+    )
+    assert entry.fields["journal"] is None
+
+
+def test_long_fragment_is_not_a_journal(tmp_path: Path) -> None:
+    entry = _one_item(
+        tmp_path,
+        "\\bibitem{l} Kolwankar, K.M., Gangal, A.D.: Holder exponents of irregular "
+        "signals and local fractional derivatives. Pramana J. Phys. {\\bf 48}, 49 (1997)",
+    )
+    assert entry.fields["journal"] is None
+
+
+def test_astronomy_style_journal_after_year(tmp_path: Path) -> None:
+    entry = _one_item(
+        tmp_path,
+        "\\bibitem{rbl} {Roettiger} K., {Burns} J.~O., 1996, ApJ, 473, 651",
+    )
+    assert entry.fields["journal"] == "ApJ"
+
+
+def test_arxiv_old_style_identifier(tmp_path: Path) -> None:
+    entry = _one_item(
+        tmp_path,
+        "\\bibitem{old} M.~Li, Phys.\\ Lett.\\ B {\\bf 603}, 1 (2004) "
+        "[hep-th/0403127].",
+    )
+    assert entry.fields["arxiv_id"] == "hep-th/0403127"
+    assert entry.identity_basis == "arxiv"
+
+
+def test_italic_title_without_volume_is_not_a_journal(tmp_path: Path) -> None:
+    entry = _one_item(
+        tmp_path,
+        "\\bibitem{bowen} R. Bowen, \\emph{Periodic orbits for hyperbolic flows}, "
+        "Amer. J. Math. 94 (1972), pp. 1--30.",
+    )
+    assert entry.field_origin["journal"] != "markup"
+
+
+def test_book_title_followed_by_edition_is_not_a_journal(tmp_path: Path) -> None:
+    entry = _one_item(
+        tmp_path,
+        "\\bibitem{dobson} J.~F. Dobson, in {\\em Topics in Condensed Matter "
+        "Physics}, edited by M.~P. Das (Nova, 1994).",
+    )
+    assert entry.fields["journal"] is None
+
+
+def test_bibinfo_journal_markup(tmp_path: Path) -> None:
+    entry = _one_item(
+        tmp_path,
+        "\\bibitem{na60} Arnaldi, R., \\bibinfo{journal}{Phys. Rev. Lett.} "
+        "\\bibinfo{volume}{96}, 2006",
+    )
+    assert entry.fields["journal"] == "Phys. Rev. Lett."
+    assert entry.field_origin["journal"] == "markup"
+
+
+def test_journal_macro_table(tmp_path: Path) -> None:
+    entry = _one_item(
+        tmp_path,
+        "\\bibitem{momany} Momany, Y., Piotto, G., 2002, \\apjl, 576, L65",
+    )
+    assert entry.fields["journal"] == "ApJL"
+    assert entry.field_origin["journal"] == "macro"

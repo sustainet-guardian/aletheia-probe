@@ -25,8 +25,8 @@ FieldOrigin = str
 
 # What the entry is identified by.
 #   doi, issn, arxiv: a stable identifier is present.
-#   name_only:        only a venue name is known; identity is not safe.
-#   none:             nothing identifying is known.
+#   name_only:        only a venue name is known.
+#   none:             no identifier and no venue name is known.
 IdentityBasis = str
 
 
@@ -69,16 +69,20 @@ class SourceRecord:
     parser_version: str
     entries: list[Entry] = field(default_factory=list)
     nocite_star: bool = False
+    parse_mode: str | None = None  # "strict" or "relaxed", for BibTeX
 
     def to_dict(self) -> dict[str, Any]:
         """Return the JSON-serializable form of the record."""
-        return {
+        data: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
             "extraction_method": self.extraction_method,
             "parser_version": self.parser_version,
             "nocite_star": self.nocite_star,
             "entries": [entry.to_dict() for entry in self.entries],
         }
+        if self.parse_mode is not None:
+            data["parse_mode"] = self.parse_mode
+        return data
 
     def to_json_line(self) -> str:
         """Return the record as one line of JSON, with stable key order."""

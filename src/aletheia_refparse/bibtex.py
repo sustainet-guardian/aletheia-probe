@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from pybtex import errors as pybtex_errors  # type: ignore
 from pybtex.database import parse_file  # type: ignore
 
 from .identity import identity_basis
@@ -97,23 +98,37 @@ def _entry_from_bibtex(entry: Any, key: str, source_file: str, sha: str) -> Entr
     )
 
 
-def parse_bib_file(path: Path) -> SourceRecord:
+def parse_bib_file(path: Path, *, strict: bool = True) -> SourceRecord:
     """Parse one BibTeX file.
+
+    The default is strict. Relaxed mode also accepts syntax errors and recovers
+    from them silently (pybtex only prints a warning), so entries can be merged
+    or lost without an error. Relaxed mode is therefore only used on request,
+    and the output records which mode was used.
 
     Args:
         path: Path of the `.bib` file.
+        strict: If True (the default), any BibTeX problem raises an error.
 
     Returns:
         A SourceRecord with one Entry per BibTeX entry, in file order.
 
     Raises:
         OSError: If the file cannot be read.
-        pybtex.scanner.PybtexError: If the file is not valid BibTeX.
+        pybtex.scanner.PybtexError: If the file cannot be parsed.
     """
     data = path.read_bytes()
     sha = sha256_of_bytes(data)
-    bib = parse_file(str(path), bib_format="bibtex")
-    record = SourceRecord(extraction_method="bib", parser_version=PARSER_VERSION)
+    original = pybtex_errors.strict
+    pybtex_errors.set_strict_mode(strict)
+    try:
+        bib = parse_file(str(path), bib_format="bibtex")
+    finally:
+        pybtex_errors.set_strict_mode(original)
+    mode = "strict" if strict else "relaxed"
+    record = SourceRecord(
+        extraction_method="bib", parser_version=PARSER_VERSION, parse_mode=mode
+    )
     for key, entry in bib.entries.items():
         record.entries.append(_entry_from_bibtex(entry, key, path.name, sha))
     return record

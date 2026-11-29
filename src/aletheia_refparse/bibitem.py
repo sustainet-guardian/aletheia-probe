@@ -2,9 +2,18 @@
 """Read the `\\bibitem` entries of a `thebibliography` environment.
 
 A `\\bibitem` has no fields. Identifiers (DOI, arXiv identifier, ISSN) and the
-year are found with fixed regular expressions. The venue name is a heuristic
-(italic markup first, then the text after the title). Every value records how
-it was found in `field_origin`, and the raw text is kept in every entry.
+year are found with fixed regular expressions. The venue name is found by
+fixed rules, tried in this order, and the first rule that matches is used:
+
+1. italic LaTeX markup (`\\emph{}`, `\\textit{}`, `{\\em }`, `{\\it }`, `{\\sl }`);
+2. the text before a bold volume (`{\\bf 12}`, `\\textbf{12}`);
+3. the text before a comma and a page or volume number;
+4. the text after the title (the first sentence).
+
+Rules 2 to 4 are heuristics. Every value records how it was found in
+`field_origin`, and the raw text is kept in every entry. The parser states
+facts only (which identifiers are present). Whether an entry is assessed is
+decided by the assessment step, not here.
 
 The rules are fixed and versioned by PARSER_VERSION. No language model is used.
 """
@@ -19,7 +28,7 @@ from .identity import identity_basis
 from .record import Entry, SourceRecord, sha256_of_bytes
 
 
-PARSER_VERSION = "0.1.0"
+PARSER_VERSION = "0.4.0"
 
 _ENV_RE = re.compile(r"\\begin\{thebibliography\}.*?\\end\{thebibliography\}", re.S)
 _ITEM_RE = re.compile(r"\\bibitem(?:\[[^\]]*\])?\{([^}]+)\}")
@@ -27,11 +36,42 @@ _DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"<>{}]+")
 _ARXIV_RE = re.compile(
     r"(?:arXiv:\s*|arxiv\.org/abs/)(\d{4}\.\d{4,5})(?:v\d+)?", re.IGNORECASE
 )
+# Old-style arXiv identifiers such as hep-th/0403127, only with a clear marker.
+_ARXIV_OLD_RE = re.compile(
+    r"(?:arXiv:\s*|arxiv\.org/abs/|\[)([a-z][a-z\-]*(?:\.[A-Za-z]{2})?/\d{7})",
+    re.IGNORECASE,
+)
 _ISSN_RE = re.compile(r"(?<![\d-])(\d{4})-(\d{3}[\dXx])(?![\d-])")
 _YEAR_RE = re.compile(r"(?<![\d.])((?:19|20)\d{2})[a-z]?(?![\d])")
 _URL_RE = re.compile(r"https?://[^\s}\"<>]+")
-_ITALIC_RE = re.compile(r"\\(?:emph|textit)\{([^{}]+)\}")
+_ITALIC_RE = re.compile(
+    r"\\(?:emph|textit|textsl)\{([^{}]+)\}|\{\\(?:em|it|sl)\s+([^{}]+?)\}"
+)
+_BOLD_VOLUME_RE = re.compile(r"\{\\bf\b|\\textbf\{")
+_COMMA_VOLUME_RE = re.compile(r",\s*([A-Za-z][^,(){}]*?)\s+\d+[A-Za-z]?\s*,")
 _TRAILING = ".,;:)]}'\""
+_COMMENT_RE = re.compile(r"(?<!\\)%.*$", re.MULTILINE)
+_ASTRO_RE = re.compile(r"\b(?:19|20)\d{2}[a-z]?,\s*([A-Za-z][^,]*?),\s*\d")
+_COLOR_RE = re.compile(r"\\color\{[^}]*\}")
+_MAX_VENUE_WORDS = 6
+_BIBINFO_JOURNAL_RE = re.compile(r"\\bibinfo\{journal\}\{([^{}]+)\}")
+_VOLUME_AFTER_RE = re.compile(r"\s*,?\s*(?:\{\\bf\b|\\textbf\{|\d|\()")
+# Journal macros of common class files (AASTeX, A&A, MNRAS, Physical Review).
+# A fixed table, so the result does not depend on the machine.
+_JOURNAL_MACROS = {
+    "aap": "A&A",
+    "aj": "AJ",
+    "apj": "ApJ",
+    "apjl": "ApJL",
+    "apjs": "ApJS",
+    "mnras": "MNRAS",
+    "nat": "Nature",
+    "physrep": "Phys. Rep.",
+    "prd": "Phys. Rev. D",
+    "pra": "Phys. Rev. A",
+    "prl": "Phys. Rev. Lett.",
+}
+_MACRO_RE = re.compile(r"\\([a-z]+)(?![a-zA-Z])")
 
 
 @dataclass
@@ -40,9 +80,6 @@ class BibitemItem:
 
     key: str
     raw_text: str
-
-
-_COMMENT_RE = re.compile(r"(?<!\\)%.*$", re.MULTILINE)
 
 
 def _strip_comments(text: str) -> str:
@@ -77,10 +114,6 @@ def find_bibitems(text: str) -> list[BibitemItem]:
     return items
 
 
-def _strip_trailing(value: str) -> str:
-    return value.rstrip(_TRAILING)
-
-
 def _valid_issn(digits: str) -> bool:
     """Check the ISSN check digit of e.g. '01389130' (8 characters, no hyphen)."""
     body, check = digits[:7], digits[7].upper()
@@ -98,33 +131,122 @@ def _find_issn(raw: str) -> str | None:
     return None
 
 
+def _italic_text(match: re.Match[str]) -> str:
+    return match.group(1) or match.group(2) or ""
+
+
 def _plain(raw: str) -> str:
     """Remove markup that does not change the words, keep the words."""
-    text = _ITALIC_RE.sub(r"\1", raw)
+    text = _COLOR_RE.sub("", raw)
+    text = _ITALIC_RE.sub(_italic_text, text)
+    text = text.replace("\\/", "").replace("\\ ", " ")
     text = text.replace("~", " ").replace("{", "").replace("}", "")
     text = re.sub(r"\\newblock\b", " ", text)
     return re.sub(r"\s+", " ", text).strip()
 
 
-def _journal_from_italic(raw: str, after: int) -> str | None:
-    for match in _ITALIC_RE.finditer(raw, after):
-        candidate = match.group(1).strip()
-        if candidate:
+def _clean_venue(value: str) -> str | None:
+    """Turn a raw venue fragment into a name, or None if it does not look like one.
+
+    A venue name has at most a few words. A longer fragment is a title or a
+    piece of an author list, and a fragment with a LaTeX command is macro
+    output we do not decode. Both give None.
+    """
+    name = _plain(value)
+    name = re.sub(r"arXiv:?\s*\S+", "", name, flags=re.IGNORECASE)
+    name = name.strip(" ,;:")
+    if len(name) < 3 or "\\" in name or not re.search(r"[A-Za-z]{3}", name):
+        return None
+    if len(name.split()) > _MAX_VENUE_WORDS:
+        return None
+    return name
+
+
+def _journal_from_italic(raw: str) -> str | None:
+    """An italic name is a journal only if a volume follows it (not a title)."""
+    for match in _ITALIC_RE.finditer(raw):
+        if not _VOLUME_AFTER_RE.match(raw, match.end()):
+            continue
+        candidate = _clean_venue(_italic_text(match))
+        if candidate is not None:
             return candidate
     return None
 
 
-def _journal_from_plain(text: str) -> str | None:
-    """Heuristic: after 'Title. ', the journal runs up to the first comma + digit."""
-    parts = text.split(". ", 1)
+def _journal_from_bibinfo(raw: str) -> str | None:
+    match = _BIBINFO_JOURNAL_RE.search(raw)
+    if match is None:
+        return None
+    return _clean_venue(match.group(1))
+
+
+def _journal_from_macro(raw: str) -> str | None:
+    for match in _MACRO_RE.finditer(raw):
+        name = _JOURNAL_MACROS.get(match.group(1))
+        if name is not None:
+            return name
+    return None
+
+
+def _journal_from_bold_volume(masked: str) -> str | None:
+    match = _BOLD_VOLUME_RE.search(masked)
+    if match is None:
+        return None
+    before = masked[: match.start()]
+    fragment = re.split(r"''|,\s*", before)[-1]
+    return _clean_venue(fragment)
+
+
+def _journal_from_comma_volume(masked: str) -> str | None:
+    match = _COMMA_VOLUME_RE.search(_plain(masked))
+    if match is None:
+        return None
+    return _clean_venue(match.group(1))
+
+
+def _journal_astro(masked: str) -> str | None:
+    """Astronomy style: 'Author, 1996, ApJ, 473, 651' (journal after the year)."""
+    match = _ASTRO_RE.search(_plain(masked))
+    if match is None:
+        return None
+    return _clean_venue(match.group(1))
+
+
+def _journal_after_title(after_year: str) -> str | None:
+    """The journal runs up to the first comma followed by a digit or a parenthesis."""
+    parts = after_year.split(". ", 1)
     if len(parts) < 2:
         return None
     rest = parts[1]
     candidate = re.split(r",\s*(?=\d|\(|pp?\.|vol)", rest, maxsplit=1)[0]
-    candidate = _strip_trailing(candidate.strip())
-    if not candidate or len(candidate) > 200:
-        return None
-    return candidate
+    return _clean_venue(candidate)
+
+
+def _journal(raw: str, masked: str, year_end: int | None) -> tuple[str | None, str]:
+    """Return the venue name and how it was found (see the module docstring)."""
+    italic = _journal_from_italic(raw)
+    if italic is not None:
+        return italic, "markup"
+    bibinfo = _journal_from_bibinfo(raw)
+    if bibinfo is not None:
+        return bibinfo, "markup"
+    macro = _journal_from_macro(raw)
+    if macro is not None:
+        return macro, "macro"
+    for rule in (_journal_from_bold_volume, _journal_from_comma_volume, _journal_astro):
+        found = rule(masked)
+        if found is not None:
+            return found, "heuristic"
+    if year_end is not None:
+        after = _plain(masked[year_end:]).lstrip(" .)")
+        title_based = _journal_after_title(after)
+        if title_based is not None:
+            return title_based, "heuristic"
+    return None, "absent"
+
+
+def _strip_trailing(value: str) -> str:
+    return value.rstrip(_TRAILING)
 
 
 def parse_item(item: BibitemItem, source_file: str, sha: str) -> Entry:
@@ -142,17 +264,17 @@ def parse_item(item: BibitemItem, source_file: str, sha: str) -> Entry:
     origin: dict[str, str] = {}
     fields: dict[str, str | None] = {}
 
-    # Identifiers, found first so that their digits do not count as a year.
+    # Identifiers first, so that their digits do not count as a year.
     doi_match = _DOI_RE.search(raw)
     doi = _strip_trailing(doi_match.group(0)) if doi_match else None
-    arxiv_match = _ARXIV_RE.search(raw)
+    arxiv_match = _ARXIV_RE.search(raw) or _ARXIV_OLD_RE.search(raw)
     arxiv_id = arxiv_match.group(1) if arxiv_match else None
     issn = _find_issn(raw)
     url_match = _URL_RE.search(raw)
     url = _strip_trailing(url_match.group(0)) if url_match else None
 
     spans: list[tuple[int, int]] = []
-    for pattern in (_DOI_RE, _ARXIV_RE, _URL_RE):
+    for pattern in (_DOI_RE, _ARXIV_RE, _ARXIV_OLD_RE, _URL_RE):
         spans.extend(m.span() for m in pattern.finditer(raw))
     masked_chars = list(raw)
     for start, end in spans:
@@ -162,17 +284,9 @@ def parse_item(item: BibitemItem, source_file: str, sha: str) -> Entry:
     year_match = _YEAR_RE.search(masked)
     year = year_match.group(1) if year_match else None
 
-    journal: str | None = None
-    journal_origin = "absent"
-    if year_match:
-        journal = _journal_from_italic(raw, year_match.end())
-        if journal is not None:
-            journal_origin = "markup"
-        else:
-            after_year = _plain(masked[year_match.end() :]).lstrip(" .)")
-            journal = _journal_from_plain(after_year)
-            if journal is not None:
-                journal_origin = "heuristic"
+    journal, journal_origin = _journal(
+        raw, masked, year_match.end() if year_match else None
+    )
 
     authors: str | None = None
     if year_match:
@@ -213,6 +327,18 @@ def parse_item(item: BibitemItem, source_file: str, sha: str) -> Entry:
     )
 
 
+def _decode(data: bytes) -> str:
+    """Decode UTF-8; fall back to Latin-1, which never fails.
+
+    Older TeX sources are often Latin-1. The fallback is fixed, so the result
+    does not depend on the machine.
+    """
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("latin-1")
+
+
 def parse_bibitem_file(path: Path) -> SourceRecord:
     """Parse the `\\bibitem` entries of one `.tex` or `.bbl` file.
 
@@ -228,7 +354,7 @@ def parse_bibitem_file(path: Path) -> SourceRecord:
     """
     data = path.read_bytes()
     sha = sha256_of_bytes(data)
-    text = data.decode("utf-8", errors="strict")
+    text = _decode(data)
     record = SourceRecord(extraction_method="bibitem", parser_version=PARSER_VERSION)
     for item in find_bibitems(text):
         record.entries.append(parse_item(item, path.name, sha))
