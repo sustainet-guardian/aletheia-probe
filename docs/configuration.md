@@ -345,7 +345,7 @@ backends:
 - `cache_ttl_hours`: How long cached Scopus data remains valid. Default is 720 hours (30 days). Since Scopus uses user-provided static files, longer cache periods are appropriate.
 
 **Important Notes**:
-- Scopus backend requires manual setup - users must download and place Scopus journal list Excel file in `~/.aletheia-probe/scopus/`
+- Scopus backend requires manual setup - users must download and place Scopus journal list Excel file in `.aletheia-probe/scopus/` in the working directory, see [Manually Provided Data Sources](manual-data-sources.md)
 - This backend identifies legitimate journals indexed in Scopus
 - Backend remains inactive until Scopus data file is provided
 
