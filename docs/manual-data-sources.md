@@ -25,17 +25,21 @@ If several matching files are present, the most recently modified one is used.
 
 ## Scopus journal list
 
-**Adds** nearly 30,000 subscription journals from the major publishers
+**Adds** over 30,000 active subscription journals from the major publishers
 (Elsevier, Springer, Wiley, …) — the broadest source of `legitimate`
 classifications for paywalled journals, which DOAJ does not cover.
 
-1. Download the spreadsheet from
-   [researchgate.net](https://www.researchgate.net/publication/384898389_Last_Update_of_Scopus_Indexed_Journal's_List_-_October_2024)
+1. Download the spreadsheet, either
+   - the current list from Elsevier: "Download the Source title list" on
+     <https://www.elsevier.com/products/scopus/content> (e.g.
+     `ext_list_Oct_2026.xlsx`), or
+   - the October 2024 list from
+     [researchgate.net](https://www.researchgate.net/publication/384898389_Last_Update_of_Scopus_Indexed_Journal's_List_-_October_2024)
 2. Place it in `.aletheia-probe/scopus/`, keeping the `ext_list_` prefix:
 
    ```bash
    mkdir -p .aletheia-probe/scopus/
-   cp ~/Downloads/ext_list_October_2024.xlsx .aletheia-probe/scopus/
+   cp ~/Downloads/ext_list_Oct_2026.xlsx .aletheia-probe/scopus/
    ```
 
 3. Run `aletheia-probe sync scopus`
@@ -71,9 +75,14 @@ This file also enables fully offline DOAJ lookups — see
 **Adds** computer-science conference and journal venue series, used for
 acronym-based venue expansion (e.g. resolving `NeurIPS` or `ICSE` to a venue).
 
-1. Open <https://dblp.org/xml/> **in a browser** and download `dblp.xml.gz`.
-   Command-line downloads (`curl`, `wget`) do not work — dblp.org and its
-   mirrors reject them.
+1. Download `dblp.xml.gz` (about 1.1 GB) from <https://dblp.org/xml/>.
+   dblp.org has rejected command-line downloads in the past; if `curl` or
+   `wget` does not return a gzip file, download it in a browser instead:
+
+   ```bash
+   curl -L -o dblp.xml.gz https://dblp.org/xml/dblp.xml.gz
+   gzip -t dblp.xml.gz   # verify the download
+   ```
 2. Place it in `.aletheia-probe/dblp/` under its exact name:
 
    ```bash
@@ -81,7 +90,9 @@ acronym-based venue expansion (e.g. resolving `NeurIPS` or `ICSE` to a venue).
    cp ~/Downloads/dblp.xml.gz .aletheia-probe/dblp/
    ```
 
-3. Run `aletheia-probe sync dblp_venues`
+3. Run `aletheia-probe sync dblp_venues`. DBLP is a large dataset and is not
+   part of a plain `aletheia-probe sync`; name it explicitly or pass
+   `--include-large-datasets`.
 
 Parsing the dump takes several minutes and prints progress. If the file is
 missing, sync will attempt a download and fail with
