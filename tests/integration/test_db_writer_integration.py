@@ -228,15 +228,22 @@ class TestAsyncDBWriterIntegration:
         # Verify data integrity after multiple syncs using JournalCache
         journal_cache = JournalCache(db_path=temp_db)
 
-        # Should have 3 unique journals (one, two, three)
+        # One row per (normalized name, source): journal_one exists once per source
         all_journals = journal_cache.search_journals()
-        assert len(all_journals) == 3
+        assert len(all_journals) == 4
 
-        # Journal One should be updated with new data
-        journal_one = journal_cache.search_journals(normalized_name="journal_one")
-        assert len(journal_one) == 1
-        assert journal_one[0]["display_name"] == "Journal One Updated"
-        assert journal_one[0]["publisher"] == "New Publisher"
+        # Each source keeps its own claim; source_two does not overwrite source_one
+        journal_one = {
+            row["source_assessments"]: row
+            for row in journal_cache.search_journals(normalized_name="journal_one")
+        }
+        assert len(journal_one) == 2
+        source_one_row = journal_one[f"{AssessmentType.PREDATORY.value}:source_one"]
+        source_two_row = journal_one[f"{AssessmentType.LEGITIMATE.value}:source_two"]
+        assert source_one_row["display_name"] == "Journal One"
+        assert source_one_row["publisher"] is None
+        assert source_two_row["display_name"] == "Journal One Updated"
+        assert source_two_row["publisher"] == "New Publisher"
 
         # Journal One should have assessments from both sources
         # Use raw SQL only for multi-table assessment verification (not abstracted by cache)
@@ -325,11 +332,17 @@ class TestAsyncDBWriterIntegration:
         # Test unique constraint enforcement at database level
         with get_configured_connection(temp_db) as conn:
             cursor = conn.cursor()
-            # Try to manually insert duplicate (should fail due to UNIQUE constraint)
+            cursor.execute(
+                "SELECT source_id FROM journals WHERE normalized_name = ?",
+                ("test_journal",),
+            )
+            source_id = cursor.fetchone()[0]
+            # Same name + same source must fail due to UNIQUE constraint
             with pytest.raises(sqlite3.IntegrityError):
                 cursor.execute(
-                    "INSERT INTO journals (normalized_name, display_name) VALUES (?, ?)",
-                    ("test_journal", "Duplicate Journal"),
+                    "INSERT INTO journals (normalized_name, source_id, display_name) "
+                    "VALUES (?, ?, ?)",
+                    ("test_journal", source_id, "Duplicate Journal"),
                 )
 
     @pytest.mark.integration
@@ -412,9 +425,10 @@ class TestAsyncDBWriterIntegration:
         # Verify both syncs were processed using cache classes
         journal_cache = JournalCache(db_path=temp_db)
 
-        # Should have 1 journal
+        # One journal row per source for the same normalized name
         journals = journal_cache.search_journals()
-        assert len(journals) == 1
+        assert len(journals) == 2
+        assert {row["normalized_name"] for row in journals} == {"async_test_journal"}
 
         # Use raw SQL for counts not provided by cache API
         with get_configured_connection(temp_db) as conn:

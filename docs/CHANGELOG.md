@@ -13,11 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed evidence misattribution between data sources sharing a normalized venue name: the `journals` cache table was unique on `normalized_name` alone, so every source's sync overwrote the shared row's ISSN/eISSN/publisher and name-only watchlists (Beall's, Algerian Ministry, KSCIEN) inherited ISSNs they never verified — turning a name-only match into an apparent exact-ISSN match. Journal rows are now keyed by `(normalized_name, source_id)`, each source keeps its own claim, and ISSNs resolved via OpenAlex are stored under their own data source. Lookups that see several rows always log them; conflicting identifiers (different ISSNs for one name, different names for one ISSN) are reported as a warning and are not used for query enrichment (#1101).
 - Fixed `register_data_source` orphaning a source's update history on re-sync: it used `INSERT OR REPLACE`, which deleted and recreated the row on a name conflict, handing it a new `AUTOINCREMENT` id and orphaning every `source_updates` row written under the old one — silently losing update history and defeating the freshness check (#1112).
 - Fixed the CI dependency scan failing on the scanner's own dependencies: `safety` pins `filelock<4.0`, so installed alongside the project it held `filelock` on vulnerable versions (13 advisories). `safety` is no longer a dev dependency; `scripts/scan-dependencies.sh` runs it from its own virtual environment against a frozen package list of the project environment.
 
 ### Notes
 
+- **Schema version 4 — cache rebuild required.** Existing cache databases (schema 3) are rejected with a message to delete the database and run `aletheia-probe sync` again. No data migration is provided: the merged rows of schema 3 cannot be split back into per-source claims (#1101).
 - Databases synced before the #1112 fix may retain a small number of orphaned `source_updates` (and possibly `source_assessments`) rows from sources that were re-synced under the old code. These rows are invisible to every query — all reads join through `data_sources.id` — so they're harmless, not incorrect; the update history they represented is unrecoverable and no action is needed.
 
 ## [0.10.0] - 2026-09-10

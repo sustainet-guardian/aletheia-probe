@@ -33,6 +33,7 @@ from aletheia_probe.cache.schema import (
     init_database,
     set_schema_version,
 )
+from tests.conftest import register_test_source
 
 
 @pytest.fixture
@@ -320,8 +321,11 @@ class TestSchemaVersioning:
 
             # Add some data
             with get_configured_connection(db_path) as conn:
-                conn.execute(
-                    "INSERT INTO journals (normalized_name, display_name) VALUES ('test', 'Test Journal')"
+                cursor = conn.cursor()
+                cursor.execute(
+                    "INSERT INTO journals (normalized_name, source_id, display_name) "
+                    "VALUES (?, ?, ?)",
+                    ("test", register_test_source(cursor), "Test Journal"),
                 )
                 conn.commit()
 

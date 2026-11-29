@@ -87,6 +87,34 @@ def temp_config_dir(tmp_path):
     return config_dir
 
 
+def register_test_source(
+    cursor: sqlite3.Cursor, name: str = "test_source", source_type: str = "mixed"
+) -> int:
+    """Register a data source in the test database and return its ID.
+
+    Journal rows are owned by a data source (``journals.source_id``), so tests
+    inserting journal rows directly need a registered source first.
+
+    Args:
+        cursor: Cursor on the test database
+        name: Unique data source name
+        source_type: Data source type (must satisfy the schema CHECK constraint)
+
+    Returns:
+        Data source ID
+    """
+    cursor.execute(
+        """
+        INSERT INTO data_sources (name, display_name, source_type)
+        VALUES (?, ?, ?)
+        ON CONFLICT(name) DO NOTHING
+        """,
+        (name, name, source_type),
+    )
+    cursor.execute("SELECT id FROM data_sources WHERE name = ?", (name,))
+    return int(cursor.fetchone()[0])
+
+
 def add_test_journal_entry(db_path: Path, entry: JournalEntryData) -> int:
     """Add journal entry to test database using direct SQL inserts.
 
@@ -131,8 +159,8 @@ def add_test_journal_entry(db_path: Path, entry: JournalEntryData) -> int:
 
         # Upsert journal
         cursor.execute(
-            "SELECT id FROM journals WHERE normalized_name = ?",
-            (entry.normalized_name,),
+            "SELECT id FROM journals WHERE normalized_name = ? AND source_id = ?",
+            (entry.normalized_name, source_id),
         )
         journal_row = cursor.fetchone()
 
@@ -159,11 +187,13 @@ def add_test_journal_entry(db_path: Path, entry: JournalEntryData) -> int:
         else:
             cursor.execute(
                 """
-                INSERT INTO journals (normalized_name, display_name, issn, eissn, publisher)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO journals
+                    (normalized_name, source_id, display_name, issn, eissn, publisher)
+                VALUES (?, ?, ?, ?, ?, ?)
             """,
                 (
                     entry.normalized_name,
+                    source_id,
                     entry.journal_name,
                     entry.issn,
                     entry.eissn,

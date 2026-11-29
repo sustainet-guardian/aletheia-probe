@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from aletheia_probe.cache import DataSourceManager, JournalCache
+from aletheia_probe.cache.journal_cache import OPENALEX_IDENTIFIER_SOURCE
 from aletheia_probe.cache.schema import init_database
 from aletheia_probe.data_models import JournalEntryData
 from aletheia_probe.enums import AssessmentType
@@ -264,7 +265,7 @@ class TestCacheJournalAdditional:
 
         assert total_count == 30  # 3 sources * 10 entries each
 
-    def test_get_journal_identifiers_by_normalized_name(self, temp_cache):
+    def test_get_identifier_claims_by_normalized_name(self, temp_cache):
         """Test exact normalized-name lookup for ISSN/eISSN."""
         dsm = DataSourceManager(temp_cache.db_path)
         dsm.register_data_source("test_source", "Test Source", "legitimate")
@@ -279,10 +280,114 @@ class TestCacheJournalAdditional:
         )
         add_test_journal_entry(temp_cache.db_path, entry)
 
-        identifiers = temp_cache.get_journal_identifiers_by_normalized_name("nature")
-        assert identifiers is not None
-        assert identifiers["issn"] == "0028-0836"
-        assert identifiers["eissn"] == "1476-4687"
+        claims = temp_cache.get_identifier_claims_by_normalized_name("nature")
+        assert not claims.is_conflicting
+        assert claims.source_count == 1
+        assert claims.to_identifiers() == {"issn": "0028-0836", "eissn": "1476-4687"}
+
+    def test_get_identifier_claims_returns_empty_for_unknown_name(self, temp_cache):
+        """An unknown name yields no claims and no identifiers."""
+        claims = temp_cache.get_identifier_claims_by_normalized_name("unknown")
+        assert claims.source_count == 0
+        assert claims.to_identifiers() is None
+
+    def test_get_identifier_claims_merges_consistent_sources(self, temp_cache):
+        """Several sources agreeing (in any ISSN spelling) are merged."""
+        dsm = DataSourceManager(temp_cache.db_path)
+        dsm.register_data_source("source_a", "Source A", "legitimate")
+        dsm.register_data_source("source_b", "Source B", "legitimate")
+        dsm.register_data_source("watchlist", "Watchlist", "predatory")
+
+        for source_name, issn, eissn in (
+            ("source_a", "0028-0836", None),
+            ("source_b", "0028-0836", "1476-4687"),
+            ("watchlist", None, None),
+        ):
+            add_test_journal_entry(
+                temp_cache.db_path,
+                JournalEntryData(
+                    source_name=source_name,
+                    assessment=AssessmentType.LEGITIMATE,
+                    journal_name="Nature",
+                    normalized_name="nature",
+                    issn=issn,
+                    eissn=eissn,
+                ),
+            )
+
+        # The sync path stores ISSNs as delivered; simulate an unhyphenated one
+        with temp_cache.get_connection() as conn:
+            conn.execute(
+                "UPDATE journals SET issn = '00280836' WHERE source_id = "
+                "(SELECT id FROM data_sources WHERE name = 'source_b')"
+            )
+            conn.commit()
+
+        claims = temp_cache.get_identifier_claims_by_normalized_name("nature")
+        assert not claims.is_conflicting
+        assert claims.source_count == 2
+        assert claims.issns == {"0028-0836": ["source_a", "source_b"]}
+        assert claims.to_identifiers() == {"issn": "0028-0836", "eissn": "1476-4687"}
+
+    def test_get_identifier_claims_detects_conflicting_sources(self, temp_cache):
+        """Different ISSNs for one name are a conflict and yield no identifiers."""
+        dsm = DataSourceManager(temp_cache.db_path)
+        dsm.register_data_source("legit_list", "Legit", "legitimate")
+        dsm.register_data_source("predatory_list", "Predatory", "predatory")
+
+        for source_name, assessment, issn in (
+            ("legit_list", AssessmentType.LEGITIMATE, "0028-0836"),
+            ("predatory_list", AssessmentType.PREDATORY, "1234-5679"),
+        ):
+            add_test_journal_entry(
+                temp_cache.db_path,
+                JournalEntryData(
+                    source_name=source_name,
+                    assessment=assessment,
+                    journal_name="Shared Name",
+                    normalized_name="shared name",
+                    issn=issn,
+                ),
+            )
+
+        claims = temp_cache.get_identifier_claims_by_normalized_name("shared name")
+        assert claims.is_conflicting
+        assert claims.issns == {
+            "0028-0836": ["legit_list"],
+            "1234-5679": ["predatory_list"],
+        }
+        assert claims.to_identifiers() is None
+        assert "legit_list" in claims.describe()
+        assert "predatory_list" in claims.describe()
+
+    def test_search_journals_by_name_returns_only_own_source_row(self, temp_cache):
+        """A name-only source never sees another source's ISSN (#1101)."""
+        dsm = DataSourceManager(temp_cache.db_path)
+        dsm.register_data_source("legit_list", "Legit", "legitimate")
+        dsm.register_data_source("watchlist", "Watchlist", "predatory")
+
+        for source_name, assessment, issn in (
+            ("legit_list", AssessmentType.LEGITIMATE, "0028-0836"),
+            ("watchlist", AssessmentType.PREDATORY, None),
+        ):
+            add_test_journal_entry(
+                temp_cache.db_path,
+                JournalEntryData(
+                    source_name=source_name,
+                    assessment=assessment,
+                    journal_name="Shared Name",
+                    normalized_name="shared name",
+                    issn=issn,
+                ),
+            )
+
+        results = temp_cache.search_journals_by_name(
+            name="shared name",
+            source_name="watchlist",
+            assessment=AssessmentType.PREDATORY.value,
+        )
+        assert len(results) == 1
+        assert results[0]["issn"] is None
 
     def test_upsert_journal_identifiers(self, temp_cache):
         """Test upserting resolved identifiers for future lookups."""
@@ -294,10 +399,35 @@ class TestCacheJournalAdditional:
             publisher="Springer Nature",
         )
 
-        identifiers = temp_cache.get_journal_identifiers_by_normalized_name("nature")
-        assert identifiers is not None
-        assert identifiers["issn"] == "0028-0836"
-        assert identifiers["eissn"] == "1476-4687"
+        claims = temp_cache.get_identifier_claims_by_normalized_name("nature")
+        assert claims.to_identifiers() == {"issn": "0028-0836", "eissn": "1476-4687"}
+        assert claims.issns == {"0028-0836": [OPENALEX_IDENTIFIER_SOURCE]}
+
+    def test_upsert_journal_identifiers_does_not_touch_synced_rows(self, temp_cache):
+        """OpenAlex-resolved identifiers get their own row, not a list's row."""
+        dsm = DataSourceManager(temp_cache.db_path)
+        dsm.register_data_source("watchlist", "Watchlist", "predatory")
+        add_test_journal_entry(
+            temp_cache.db_path,
+            JournalEntryData(
+                source_name="watchlist",
+                assessment=AssessmentType.PREDATORY,
+                journal_name="Nature",
+                normalized_name="nature",
+            ),
+        )
+
+        temp_cache.upsert_journal_identifiers(
+            normalized_name="nature", display_name="Nature", issn="0028-0836"
+        )
+
+        watchlist_rows = temp_cache.search_journals_by_name(
+            name="nature",
+            source_name="watchlist",
+            assessment=AssessmentType.PREDATORY.value,
+        )
+        assert len(watchlist_rows) == 1
+        assert watchlist_rows[0]["issn"] is None
 
 
 class TestCacheManagerWithJournalEntryData:

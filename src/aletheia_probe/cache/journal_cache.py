@@ -2,14 +2,69 @@
 """Journal data caching for the cache system."""
 
 import sqlite3
+from dataclasses import dataclass, field
 from typing import Any
 
+from ..enums import AssessmentType, NameType
 from ..logging_config import get_detail_logger, get_status_logger
+from ..validation import normalize_issn
 from .base import CacheBase
 
 
 detail_logger = get_detail_logger()
 status_logger = get_status_logger()
+
+# Data source owning identifier rows resolved at query time via OpenAlex.
+OPENALEX_IDENTIFIER_SOURCE = "identifier_enrichment_openalex"
+
+
+def _format_identifier_claims(claims: dict[str, list[str]]) -> str:
+    """Format identifier claims as 'value (source, source); value (source)'."""
+    if not claims:
+        return "none"
+    return "; ".join(
+        f"{value} ({', '.join(sources)})" for value, sources in sorted(claims.items())
+    )
+
+
+@dataclass
+class IdentifierClaims:
+    """ISSN/eISSN claims made by the data sources for one normalized name.
+
+    Attributes:
+        normalized_name: The normalized venue name the claims belong to
+        issns: Mapping of claimed ISSN to the sources claiming it
+        eissns: Mapping of claimed eISSN to the sources claiming it
+        source_count: Number of source rows carrying any identifier
+    """
+
+    normalized_name: str
+    issns: dict[str, list[str]] = field(default_factory=dict)
+    eissns: dict[str, list[str]] = field(default_factory=dict)
+    source_count: int = 0
+
+    @property
+    def is_conflicting(self) -> bool:
+        """True if the sources claim more than one distinct ISSN or eISSN."""
+        return len(self.issns) > 1 or len(self.eissns) > 1
+
+    def describe(self) -> str:
+        """Human-readable summary of all claims and their sources."""
+        return (
+            f"ISSN: {_format_identifier_claims(self.issns)}; "
+            f"eISSN: {_format_identifier_claims(self.eissns)}"
+        )
+
+    def to_identifiers(self) -> dict[str, str] | None:
+        """Return the agreed identifiers, or None if absent or conflicting."""
+        if self.is_conflicting:
+            return None
+        identifiers: dict[str, str] = {}
+        if self.issns:
+            identifiers["issn"] = next(iter(self.issns))
+        if self.eissns:
+            identifiers["eissn"] = next(iter(self.eissns))
+        return identifiers or None
 
 
 class JournalCache(CacheBase):
@@ -252,42 +307,58 @@ class JournalCache(CacheBase):
             detail_logger.debug(f"Search returned {len(results)} result(s)")
             return results
 
-    def get_journal_identifiers_by_normalized_name(
+    def get_identifier_claims_by_normalized_name(
         self, normalized_name: str
-    ) -> dict[str, str] | None:
-        """Get ISSN/eISSN for an exact normalized journal name.
+    ) -> IdentifierClaims:
+        """Collect every source's ISSN/eISSN claim for a normalized name.
+
+        Every data source keeps its own row per normalized name, so several
+        sources may claim identifiers for the same name. Whenever more than
+        one source has identifiers, all claims are written to the detail log.
+        Callers must check ``is_conflicting`` before using the identifiers,
+        because a conflicting name may denote different real-world venues.
 
         Args:
             normalized_name: Exact normalized venue name
 
         Returns:
-            Dict with optional ``issn`` and ``eissn`` keys, or None if no match.
+            The collected claims (empty if no source has identifiers).
         """
         target = normalized_name.strip().lower()
+        claims = IdentifierClaims(normalized_name=target)
         if not target:
-            return None
+            return claims
 
         with self.get_connection_with_row_factory() as conn:
             cursor = conn.execute(
                 """
-                SELECT issn, eissn
-                FROM journals
-                WHERE LOWER(normalized_name) = ?
-                LIMIT 1
+                SELECT j.issn, j.eissn, ds.name AS source_name
+                FROM journals j
+                JOIN data_sources ds ON j.source_id = ds.id
+                WHERE LOWER(j.normalized_name) = ?
+                  AND (COALESCE(j.issn, '') != '' OR COALESCE(j.eissn, '') != '')
+                ORDER BY ds.name
                 """,
                 (target,),
             )
-            row = cursor.fetchone()
+            rows = cursor.fetchall()
 
-            if not row:
-                return None
+        claims.source_count = len(rows)
+        for row in rows:
+            source = str(row["source_name"])
+            for column, claimed in (("issn", claims.issns), ("eissn", claims.eissns)):
+                raw_value = row[column]
+                if raw_value:
+                    value = normalize_issn(raw_value) or str(raw_value).strip()
+                    claimed.setdefault(value, []).append(source)
 
-            identifiers: dict[str, str] = {}
-            if row["issn"]:
-                identifiers["issn"] = str(row["issn"])
-            if row["eissn"]:
-                identifiers["eissn"] = str(row["eissn"])
-            return identifiers if identifiers else None
+        if claims.source_count > 1:
+            consistency = "CONFLICTING" if claims.is_conflicting else "consistent"
+            detail_logger.info(
+                f"Found {claims.source_count} sources with identifiers for "
+                f"'{target}' ({consistency}) - {claims.describe()}"
+            )
+        return claims
 
     def upsert_journal_identifiers(
         self,
@@ -298,6 +369,10 @@ class JournalCache(CacheBase):
         publisher: str | None = None,
     ) -> None:
         """Insert or update journal ISSN/eISSN metadata for future lookups.
+
+        The row is owned by the dedicated ``OPENALEX_IDENTIFIER_SOURCE`` data
+        source, so resolved identifiers never overwrite or get attributed to
+        the claims of any synced list.
 
         Args:
             normalized_name: Exact normalized venue name
@@ -315,25 +390,27 @@ class JournalCache(CacheBase):
             return
 
         with self.get_connection() as conn:
+            source_id = self._ensure_openalex_identifier_source(conn)
             conn.execute(
                 """
                 INSERT INTO journals (
-                    normalized_name, display_name, issn, eissn, publisher, updated_at
-                ) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-                ON CONFLICT(normalized_name) DO UPDATE SET
+                    normalized_name, source_id, display_name, issn, eissn,
+                    publisher, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT(normalized_name, source_id) DO UPDATE SET
                     display_name = COALESCE(NULLIF(excluded.display_name, ''), journals.display_name),
                     issn = COALESCE(NULLIF(excluded.issn, ''), journals.issn),
                     eissn = COALESCE(NULLIF(excluded.eissn, ''), journals.eissn),
                     publisher = COALESCE(NULLIF(excluded.publisher, ''), journals.publisher),
                     updated_at = CURRENT_TIMESTAMP
                 """,
-                (normalized, display, issn, eissn, publisher),
+                (normalized, source_id, display, issn, eissn, publisher),
             )
 
             # Preserve exact display name as an alias for future matching.
             journal_id_cursor = conn.execute(
-                "SELECT id FROM journals WHERE normalized_name = ?",
-                (normalized,),
+                "SELECT id FROM journals WHERE normalized_name = ? AND source_id = ?",
+                (normalized, source_id),
             )
             journal_row = journal_id_cursor.fetchone()
             if journal_row:
@@ -342,7 +419,39 @@ class JournalCache(CacheBase):
                     """
                     INSERT OR IGNORE INTO journal_names
                     (journal_id, name, name_type, source_name)
-                    VALUES (?, ?, 'alias', 'identifier_enrichment_openalex')
+                    VALUES (?, ?, ?, ?)
                     """,
-                    (journal_id, display),
+                    (
+                        journal_id,
+                        display,
+                        NameType.ALIAS.value,
+                        OPENALEX_IDENTIFIER_SOURCE,
+                    ),
                 )
+
+    def _ensure_openalex_identifier_source(self, conn: sqlite3.Connection) -> int:
+        """Register the OpenAlex identifier source if needed and return its ID.
+
+        Args:
+            conn: Open database connection
+
+        Returns:
+            Database ID of the OpenAlex identifier data source
+        """
+        conn.execute(
+            """
+            INSERT INTO data_sources (name, display_name, source_type)
+            VALUES (?, ?, ?)
+            ON CONFLICT(name) DO NOTHING
+            """,
+            (
+                OPENALEX_IDENTIFIER_SOURCE,
+                "OpenAlex identifier enrichment",
+                AssessmentType.UNKNOWN.value,
+            ),
+        )
+        row = conn.execute(
+            "SELECT id FROM data_sources WHERE name = ?",
+            (OPENALEX_IDENTIFIER_SOURCE,),
+        ).fetchone()
+        return int(row[0])

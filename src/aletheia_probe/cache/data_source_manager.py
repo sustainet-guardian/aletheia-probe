@@ -257,16 +257,12 @@ class DataSourceManager(CacheBase):
             )
             detail_logger.debug(f"Deleted {count} source assessments")
 
-            # Clean up orphaned journals (journals with no source assessments)
+            # Journal rows are owned by exactly one source; remove this source's rows
             cursor = conn.execute(
-                """
-                DELETE FROM journals WHERE id NOT IN (
-                    SELECT DISTINCT journal_id FROM source_assessments
-                )
-                """
+                "DELETE FROM journals WHERE source_id = ?", (source_id,)
             )
-            orphaned_journals = cursor.rowcount
-            detail_logger.debug(f"Cleaned up {orphaned_journals} orphaned journals")
+            removed_journals = cursor.rowcount
+            detail_logger.debug(f"Deleted {removed_journals} journal rows")
 
             conn.commit()
             status_logger.info(f"Removed {count} records from source '{source_name}'")

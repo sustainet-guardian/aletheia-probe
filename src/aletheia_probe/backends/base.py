@@ -24,6 +24,7 @@ from ..constants import CONFIDENCE_THRESHOLD_LOW
 from ..enums import AssessmentType, EvidenceType
 from ..fallback_chain import FallbackStrategy, QueryFallbackChain
 from ..fallback_executor import automatic_fallback
+from ..logging_config import get_status_logger
 from ..models import AssessmentResult, BackendResult, BackendStatus, QueryInput
 from ..utils.dead_code import code_is_used
 from .fallback_mixin import FallbackStrategyMixin
@@ -33,6 +34,9 @@ from .fallback_mixin import FallbackStrategyMixin
 # Note: Import is placed here to avoid circular import issues
 if TYPE_CHECKING:
     from .protocols import DataSyncCapable
+
+
+status_logger = get_status_logger()
 
 
 class Backend(ABC):
@@ -212,7 +216,7 @@ class CachedBackend(Backend, FallbackStrategyMixin):
             source_name=self.source_name,
             assessment=self.list_type,
         )
-        return results[0] if results else None
+        return self._select_first_match(f"ISSN {issn}", results)
 
     async def _search_by_name(
         self, name: str, exact: bool = True
@@ -230,6 +234,30 @@ class CachedBackend(Backend, FallbackStrategyMixin):
         # The exact parameter is ignored since fuzzy matching would require
         # more complex SQL queries not currently supported by journal_cache
         results = self._search_exact_match(name)
+        return self._select_first_match(f"name '{name}'", results)
+
+    def _select_first_match(
+        self, lookup: str, results: list[dict[str, Any]]
+    ) -> dict[str, Any] | None:
+        """Return the first cache match, warning if the lookup is ambiguous.
+
+        Args:
+            lookup: Description of what was looked up (for the log message)
+            results: Matching journal rows of this backend's source
+
+        Returns:
+            First matching journal data dict, or None if no match
+        """
+        if len(results) > 1:
+            entries = "; ".join(
+                f"'{row.get('display_name')}' "
+                f"(ISSN {row.get('issn') or '-'}, eISSN {row.get('eissn') or '-'})"
+                for row in results
+            )
+            status_logger.warning(
+                f"{self.get_name()}: {lookup} matches {len(results)} entries of "
+                f"source '{self.source_name}', using the first: {entries}"
+            )
         return results[0] if results else None
 
     def _calculate_match_confidence(
