@@ -441,3 +441,95 @@ class TestAsyncDBWriterIntegration:
             # Should have 2 assessments (one from each source)
             cursor.execute("SELECT COUNT(*) FROM source_assessments")
             assert cursor.fetchone()[0] == 2
+
+
+def _journal(index: int, url: str | None = None) -> dict:
+    entry = {"journal_name": f"Journal {index}", "normalized_name": f"journal_{index}"}
+    if url:
+        entry["urls"] = [url]
+    return entry
+
+
+async def _sync(writer: AsyncDBWriter, source: str, journals: list[dict]) -> None:
+    await writer.start_writer()
+    await writer.queue_write(source, AssessmentType.PREDATORY, journals)
+    await asyncio.sleep(0.1)
+    await writer.stop_writer()
+
+
+class TestStaleEntryRemoval:
+    """A sync removes the entries a source no longer delivers (#1147)."""
+
+    @pytest.fixture
+    def temp_db(self) -> Generator[Path, None, None]:
+        with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tmp:
+            db_path = Path(tmp.name)
+        init_database(db_path)
+        yield db_path
+        db_path.unlink()
+
+    @pytest.fixture(autouse=True)
+    def data_source_manager(self, temp_db: Path):
+        with patch(
+            "aletheia_probe.cache_sync.db_writer.DataSourceManager"
+        ) as mock_dsm_class:
+            mock_dsm_class.return_value = DataSourceManager(db_path=temp_db)
+            yield
+
+    def _count(self, db_path: Path, table: str) -> int:
+        with get_configured_connection(db_path) as conn:
+            return int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])  # nosec B608
+
+    def _names(self, db_path: Path, source: str) -> set[str]:
+        with get_configured_connection(db_path) as conn:
+            rows = conn.execute(
+                "SELECT j.normalized_name FROM journals j "
+                "JOIN data_sources ds ON ds.id = j.source_id WHERE ds.name = ?",
+                (source,),
+            ).fetchall()
+        return {row[0] for row in rows}
+
+    @pytest.mark.integration
+    @pytest.mark.asyncio
+    async def test_dropped_entries_and_their_rows_are_removed(
+        self, temp_db: Path
+    ) -> None:
+        first = [_journal(i, f"http://j{i}.example/") for i in range(1, 6)]
+        await _sync(AsyncDBWriter(), "source_a", first)
+        assert self._count(temp_db, "journal_urls") == 5
+
+        # Journal 5 was taken off the list, journal 6 is new.
+        second = [_journal(i, f"http://j{i}.example/") for i in (1, 2, 3, 4, 6)]
+        await _sync(AsyncDBWriter(), "source_a", second)
+
+        assert self._names(temp_db, "source_a") == {
+            f"journal_{i}" for i in (1, 2, 3, 4, 6)
+        }
+        for table in ("journal_names", "journal_urls", "source_assessments"):
+            with get_configured_connection(temp_db) as conn:
+                orphans = conn.execute(
+                    f"SELECT COUNT(*) FROM {table} WHERE journal_id NOT IN "  # nosec B608
+                    "(SELECT id FROM journals)"
+                ).fetchone()[0]
+            assert orphans == 0, table
+
+    @pytest.mark.integration
+    @pytest.mark.asyncio
+    async def test_other_sources_are_not_touched(self, temp_db: Path) -> None:
+        await _sync(AsyncDBWriter(), "source_a", [_journal(1), _journal(2)])
+        await _sync(AsyncDBWriter(), "source_b", [_journal(1), _journal(2)])
+
+        await _sync(AsyncDBWriter(), "source_a", [_journal(1)])
+
+        assert self._names(temp_db, "source_a") == {"journal_1"}
+        assert self._names(temp_db, "source_b") == {"journal_1", "journal_2"}
+
+    @pytest.mark.integration
+    @pytest.mark.asyncio
+    async def test_much_smaller_fetch_keeps_entries(self, temp_db: Path) -> None:
+        await _sync(AsyncDBWriter(), "source_a", [_journal(i) for i in range(10)])
+
+        # Fewer than half of the cached entries: likely an incomplete fetch.
+        await _sync(AsyncDBWriter(), "source_a", [_journal(i) for i in range(4)])
+
+        assert len(self._names(temp_db, "source_a")) == 10
