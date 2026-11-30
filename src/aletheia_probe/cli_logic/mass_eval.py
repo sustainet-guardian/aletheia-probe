@@ -19,7 +19,6 @@ from pathlib import Path
 from typing import Any
 
 from ..bibtex_parser import BibtexParser
-from ..cache import AcronymCache
 from ..dispatcher import query_dispatcher
 from ..enums import AssessmentType
 from ..logging_config import get_detail_logger, get_status_logger
@@ -714,7 +713,6 @@ async def _collect_with_retry(
 ) -> None:
     """Warm normalization/identifier caches without running assessments."""
     retry_delay = RETRY_INITIAL_SECONDS
-    acronym_cache = AcronymCache()
     first_attempt = True
 
     while True:
@@ -733,15 +731,6 @@ async def _collect_with_retry(
                 query_input, normalization
             )
             query_input = await query_dispatcher._enrich_query_identifiers(query_input)
-
-            # Persist acronym mappings discovered during normalization.
-            for acronym, full_name in query_input.extracted_acronym_mappings.items():
-                acronym_cache.store_acronym_mapping(
-                    acronym,
-                    full_name,
-                    query_input.venue_type.value,
-                    source="mass_eval_collect",
-                )
 
             # Collect mode is best-effort cache warm-up; normalization misses are
             # recorded as detail diagnostics but do not fail processing.

@@ -490,7 +490,8 @@ When you query a journal or conference name, the system automatically:
 2. **Database lookup**: Searches the local acronym database for known expansions
 3. **Expands for matching**: Uses the full conference name for better backend matching
 4. **Preserves original**: Tracks the original acronym in `acronym_expanded_from` field
-5. **Auto-learns**: Extracts new acronym mappings from text like "International Conference on Software Engineering (ICSE)"
+
+The acronym database is only changed by explicit commands (`acronym sync`, `acronym import`, `acronym add`, `acronym clear`); an assessment never writes to it, so the same dataset always gives the same results.
 
 **Example workflow:**
 ```bash

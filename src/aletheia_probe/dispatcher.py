@@ -727,18 +727,6 @@ class QueryDispatcher:
                 )
                 expanded_query.venue_type = query_input.venue_type
 
-                # Store any new acronym mappings discovered during expansion
-                for (
-                    acronym,
-                    full_name,
-                ) in expanded_query.extracted_acronym_mappings.items():
-                    acronym_cache.store_acronym_mapping(
-                        acronym,
-                        full_name,
-                        entity_type,
-                        source="dispatcher_expansion",
-                    )
-
                 # Re-query backends with expanded name
                 retry_results = await self._query_backends(
                     enabled_backends, expanded_query
