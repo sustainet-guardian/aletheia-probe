@@ -329,6 +329,26 @@ backends:
 **Related URL setting**:
 - `data_source_urls.dblp_xml_dump_url`: Defaults to `https://dblp.org/xml/dblp.xml.gz`
 
+### DOAJ Withdrawn Backend
+
+```yaml
+backends:
+  doaj_withdrawn:
+    enabled: true
+    timeout: 10
+    config: {}
+```
+
+**Behavior**:
+- Quality indicator from DOAJ's public change log of withdrawn journals (CC BY-SA 4.0): only the withdrawals for "Journal not adhering to Best practice" are used
+- Does not vote: a match adds "Withdrawn from DOAJ for not adhering to best practice" to the reasoning, plus "listed in DOAJ again" if the `doaj` backend finds the journal today
+- Matched by ISSN/eISSN only, never by title
+- Synced weekly as part of the default `sync` (two CSV exports, ~1.3 MB)
+
+**Related URL settings**:
+- `data_source_urls.doaj_withdrawn_log_until_2024_url`: change log from 19 March 2014 to 31 January 2024 (no longer updated)
+- `data_source_urls.doaj_withdrawn_log_url`: current change log, since 1 February 2024
+
 ### ACL Anthology Backend
 
 ```yaml

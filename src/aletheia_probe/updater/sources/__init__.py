@@ -8,6 +8,7 @@ from .core import CoreConferenceSource, CoreJournalSource
 from .custom import CustomListSource
 from .dblp import DblpVenueSource
 from .doaj import DOAJSource
+from .doaj_withdrawn import DoajWithdrawnSource
 from .kscien_generic import KscienGenericSource
 from .kscien_hijacked_journals import KscienHijackedJournalsSource
 from .kscien_publishers import KscienPublishersSource
@@ -34,6 +35,7 @@ __all__ = [
     "CoreJournalSource",
     "DblpVenueSource",
     "DOAJSource",
+    "DoajWithdrawnSource",
     "KscienGenericSource",
     "KscienHijackedJournalsSource",
     "KscienPublishersSource",

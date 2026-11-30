@@ -3,7 +3,7 @@
 
 import pytest
 
-from aletheia_probe.enums import EvidenceType
+from aletheia_probe.enums import AssessmentType, EvidenceType
 from aletheia_probe.fallback_chain import QueryFallbackChain
 from aletheia_probe.models import BackendResult, BackendStatus
 from aletheia_probe.quality_assessment import QualityAssessmentProcessor
@@ -278,3 +278,77 @@ class TestQualityAssessmentProcessor:
 
         assert result == {"risk_level": "none", "total_retractions": 0}
         assert len(reasoning) == 0  # No message for zero retractions
+
+
+def _result(backend_name, evidence_type, data, assessment=None, status=None):
+    """Build a backend result for the DOAJ withdrawal tests."""
+    return BackendResult(
+        fallback_chain=QueryFallbackChain([]),
+        backend_name=backend_name,
+        status=status or BackendStatus.FOUND,
+        confidence=0.95,
+        assessment=assessment,
+        data=data,
+        sources=[backend_name],
+        error_message=None,
+        response_time=0.01,
+        cached=True,
+        execution_time_ms=10.0,
+        evidence_type=evidence_type,
+    )
+
+
+class TestDoajWithdrawalReasoning:
+    """A match in DOAJ's withdrawal change log is reported, not voted (#1143)."""
+
+    WITHDRAWN = _result(
+        "doaj_withdrawn",
+        EvidenceType.QUALITY_INDICATOR.value,
+        {"source_data": {"issn": "2149-4428"}},
+        assessment="quality_indicator",
+    )
+
+    def test_withdrawal_is_reported(self) -> None:
+        reasoning: list[str] = []
+        result = QualityAssessmentProcessor().extract_quality_data(
+            [self.WITHDRAWN], reasoning
+        )
+
+        assert result == {}  # no risk level from this indicator
+        assert reasoning == [
+            "⚠️ Withdrawn from DOAJ for not adhering to best practice (DOAJ change log)"
+        ]
+
+    def test_reinstated_journal_is_marked(self) -> None:
+        doaj = _result(
+            "doaj",
+            EvidenceType.LEGITIMATE_LIST.value,
+            {},
+            assessment=AssessmentType.LEGITIMATE,
+        )
+        reasoning: list[str] = []
+        QualityAssessmentProcessor().extract_quality_data(
+            [self.WITHDRAWN, doaj], reasoning
+        )
+
+        assert reasoning[0].endswith("; listed in DOAJ again")
+
+    def test_retraction_risk_still_read_next_to_withdrawal(self) -> None:
+        """The risk level comes from the retraction indicator, whatever the order."""
+        retraction = _result(
+            "retraction_watch",
+            EvidenceType.QUALITY_INDICATOR.value,
+            {
+                "risk_level": "moderate",
+                "total_retractions": 8,
+                "recent_retractions": 2,
+                "has_publication_data": False,
+            },
+        )
+        reasoning: list[str] = []
+        result = QualityAssessmentProcessor().extract_quality_data(
+            [self.WITHDRAWN, retraction], reasoning
+        )
+
+        assert result == {"risk_level": "moderate", "total_retractions": 8}
+        assert len(reasoning) == 2
