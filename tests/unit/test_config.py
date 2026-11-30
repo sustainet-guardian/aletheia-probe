@@ -137,6 +137,83 @@ class TestConfigManager:
         assert config.output.verbose is True
         assert config.output.format == "yaml"
 
+    @pytest.mark.parametrize(
+        ("env_var", "value", "read_back", "expected"),
+        [
+            (
+                "ALETHEIA_PROBE_CACHE_UPDATE_THRESHOLD_DAYS",
+                "14",
+                lambda c: c.cache.update_threshold_days,
+                14,
+            ),
+            (
+                "ALETHEIA_PROBE_HEURISTICS_CONFIDENCE_THRESHOLD",
+                "0.8",
+                lambda c: c.heuristics.confidence_threshold,
+                0.8,
+            ),
+            (
+                "ALETHEIA_PROBE_CACHE_DB_PATH",
+                "/tmp/override.db",
+                lambda c: c.cache.db_path,
+                "/tmp/override.db",
+            ),
+            (
+                "ALETHEIA_PROBE_DATA_SOURCE_URLS_DBLP_XML_DUMP_URL",
+                "https://example.org/dblp.xml.gz",
+                lambda c: c.data_source_urls.dblp_xml_dump_url,
+                "https://example.org/dblp.xml.gz",
+            ),
+            (
+                "ALETHEIA_PROBE_DATA_SOURCE_PROCESSING_DOWNLOAD_CHUNK_SIZE",
+                "4096",
+                lambda c: c.data_source_processing.download_chunk_size,
+                4096,
+            ),
+            (
+                "ALETHEIA_PROBE_BACKENDS_CROSSREF_ANALYZER_EMAIL",
+                "ci@example.org",
+                lambda c: c.backends["crossref_analyzer"].email,
+                "ci@example.org",
+            ),
+            (
+                "ALETHEIA_PROBE_BACKENDS_DOAJ_ENABLED",
+                "false",
+                lambda c: c.backends["doaj"].enabled,
+                False,
+            ),
+        ],
+    )
+    def test_env_override_with_multi_word_names(
+        self, env_var, value, read_back, expected
+    ) -> None:
+        """Section, backend and field names containing underscores are resolved."""
+        with patch.dict(os.environ, {env_var: value}, clear=False):
+            config = ConfigManager(config_path=None).load_config()
+
+        assert read_back(config) == expected
+
+    @pytest.mark.parametrize(
+        "env_var",
+        [
+            # misspelled field
+            "ALETHEIA_PROBE_CACHE_UPDATE_THRESHOLD_DAY",
+            # backend name cut short (crossref_analyzer)
+            "ALETHEIA_PROBE_BACKENDS_CROSSREF_EMAIL",
+            # dict field, cannot be set from one string
+            "ALETHEIA_PROBE_BACKENDS_DOAJ_CONFIG",
+            # section only
+            "ALETHEIA_PROBE_CACHE",
+        ],
+    )
+    def test_env_override_without_matching_field_is_rejected(self, env_var) -> None:
+        """A variable that would be silently ignored fails loudly instead."""
+        with (
+            patch.dict(os.environ, {env_var: "1"}, clear=False),
+            pytest.raises(ValueError, match=env_var),
+        ):
+            ConfigManager(config_path=None).load_config()
+
     def test_get_enabled_backends(self, temp_config_file) -> None:
         """Test getting list of enabled backend names."""
         manager = ConfigManager(temp_config_file)

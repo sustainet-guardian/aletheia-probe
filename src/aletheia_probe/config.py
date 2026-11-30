@@ -176,6 +176,40 @@ class AppConfig(BaseModel):
     data_source_processing: DataSourceProcessingConfig = DataSourceProcessingConfig()
 
 
+ENV_OVERRIDE_PREFIX = "ALETHEIA_PROBE_"
+
+# Field types an environment variable (a single string) can set.
+_ENV_SCALAR_TYPES: tuple[Any, ...] = (str, bool, int, float, int | None, str | None)
+
+# Backend fields settable via ALETHEIA_PROBE_BACKENDS_<BACKEND>_<FIELD>.
+# "name" is the dict key itself; "config" is a free-form dict.
+_ENV_SETTABLE_BACKEND_FIELDS = frozenset(
+    name
+    for name, info in ConfigBackend.model_fields.items()
+    if name != "name" and info.annotation in _ENV_SCALAR_TYPES
+)
+
+
+def _split_known_prefix(
+    tokens: list[str], known_names: Any
+) -> list[tuple[str, list[str]]]:
+    """Return every way to read the leading tokens as one of the known names.
+
+    Args:
+        tokens: Underscore-split parts of a variable name
+        known_names: Container of valid names (supports ``in``)
+
+    Returns:
+        ``(name, remaining_tokens)`` pairs, longest name first; the remaining
+        tokens are never empty.
+    """
+    return [
+        ("_".join(tokens[:end]), tokens[end:])
+        for end in range(len(tokens) - 1, 0, -1)
+        if "_".join(tokens[:end]) in known_names
+    ]
+
+
 class ConfigManager:
     """Manages application configuration from files and environment."""
 
@@ -265,80 +299,85 @@ class ConfigManager:
     def _apply_env_overrides(self, config_data: dict[str, Any]) -> dict[str, Any]:
         """Apply environment variable overrides to config.
 
-        Supports any config section and handles nested paths with automatic
-        type conversion. This is a general parser that works for all config
-        sections without hardcoded special cases.
+        ``ALETHEIA_PROBE_<SECTION>_<FIELD>`` sets a field of a config section,
+        ``ALETHEIA_PROBE_BACKENDS_<BACKEND>_<FIELD>`` a field of one backend.
+        Section, backend and field names may themselves contain underscores;
+        the variable name is resolved against the actual config fields and
+        backend names rather than split on every underscore. The value is
+        passed on as a string and converted by the config model to the
+        field's type.
 
         Examples:
             ALETHEIA_PROBE_OUTPUT_VERBOSE=true
-            ALETHEIA_PROBE_BACKENDS_DOAJ_ENABLED=false
-            ALETHEIA_PROBE_HEURISTICS_CONFIDENCE_THRESHOLD=0.8
             ALETHEIA_PROBE_CACHE_UPDATE_THRESHOLD_DAYS=14
+            ALETHEIA_PROBE_DATA_SOURCE_URLS_DBLP_XML_DUMP_URL=https://...
+            ALETHEIA_PROBE_BACKENDS_CROSSREF_ANALYZER_EMAIL=me@example.org
 
         Args:
             config_data: Configuration dictionary to apply overrides to
 
         Returns:
             Configuration dictionary with environment variable overrides applied
+
+        Raises:
+            ValueError: If a variable with the prefix matches no config field.
+                An override that is accepted but has no effect would go
+                unnoticed, so it is rejected instead.
         """
-        for key, value in os.environ.items():
-            if key.startswith("ALETHEIA_PROBE_"):
-                # Parse: ALETHEIA_PROBE_SECTION_SUBSECTION_FIELD
-                config_path = key.replace("ALETHEIA_PROBE_", "").lower().split("_")
+        for key, value in sorted(os.environ.items()):
+            if not key.startswith(ENV_OVERRIDE_PREFIX):
+                continue
 
-                if len(config_path) >= 2:
-                    # Navigate/create nested structure
-                    current = config_data
-                    for part in config_path[:-1]:
-                        if part not in current:
-                            current[part] = {}
-                        current = current[part]
+            tokens = key[len(ENV_OVERRIDE_PREFIX) :].lower().split("_")
+            path = self._resolve_env_path(tokens, config_data)
+            if path is None:
+                raise ValueError(
+                    f"Environment variable {key} does not match any configuration "
+                    f"field. Expected {ENV_OVERRIDE_PREFIX}<SECTION>_<FIELD> or "
+                    f"{ENV_OVERRIDE_PREFIX}BACKENDS_<BACKEND>_<FIELD>, e.g. "
+                    f"{ENV_OVERRIDE_PREFIX}CACHE_UPDATE_THRESHOLD_DAYS."
+                )
 
-                    # Set the value with type conversion
-                    field = config_path[-1]
-                    current[field] = self._parse_env_value(value)
+            current = config_data
+            for part in path[:-1]:
+                current = current.setdefault(part, {})
+            current[path[-1]] = value
 
         return config_data
 
-    def _parse_env_value(self, value: str) -> str | bool | int | float:
-        """Parse environment variable string to appropriate type.
-
-        Automatically converts string values to the most appropriate type:
-        - "true"/"false" (case-insensitive) → bool
-        - Numeric strings with decimal point → float
-        - Numeric strings without decimal → int
-        - Everything else → str (unchanged)
+    def _resolve_env_path(
+        self, tokens: list[str], config_data: dict[str, Any]
+    ) -> list[str] | None:
+        """Resolve the underscore-split tokens of a variable name to a config path.
 
         Args:
-            value: Raw string value from environment variable
+            tokens: Lower-case parts of the variable name after the prefix
+            config_data: Configuration dictionary (provides the backend names)
 
         Returns:
-            Parsed value with appropriate type (bool, int, float, or str)
-
-        Examples:
-            >>> self._parse_env_value("true")
-            True
-            >>> self._parse_env_value("0.8")
-            0.8
-            >>> self._parse_env_value("14")
-            14
-            >>> self._parse_env_value("json")
-            'json'
+            ``[section, field]`` or ``["backends", backend, field]``, or None if
+            the tokens do not spell out exactly one settable field.
         """
-        # Boolean
-        if value.lower() in ("true", "false"):
-            return value.lower() == "true"
+        for section, rest in _split_known_prefix(tokens, AppConfig.model_fields):
+            if section == "backends":
+                backend_names = config_data.get("backends") or {}
+                for backend, field_tokens in _split_known_prefix(rest, backend_names):
+                    field = "_".join(field_tokens)
+                    if field in _ENV_SETTABLE_BACKEND_FIELDS:
+                        return ["backends", backend, field]
+                continue
 
-        # Try numeric conversions
-        try:
-            if "." in value:
-                return float(value)
-            return int(value)
-        except ValueError:
-            pass
+            section_model = AppConfig.model_fields[section].annotation
+            if not (
+                isinstance(section_model, type) and issubclass(section_model, BaseModel)
+            ):
+                continue
+            field = "_".join(rest)
+            field_info = section_model.model_fields.get(field)
+            if field_info is not None and field_info.annotation in _ENV_SCALAR_TYPES:
+                return [section, field]
 
-        # Keep as string
-        return value
+        return None
 
     def get_enabled_backends(self) -> list[str]:
         """Get list of enabled backend names."""
