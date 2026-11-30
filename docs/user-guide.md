@@ -739,6 +739,10 @@ Risk levels are calculated using rate-based thresholds when publication data is 
 | **note** | <0.1% | <0.2% | Within normal range |
 | **none** | 0 | 0 | No retractions |
 
+The recent rate only counts for venues with at least 10 recent publications.
+Below that, a single retraction would already give a very high recent rate
+(1 of 1 recent publications = 100%), so only the overall rate applies.
+
 **Count-Based Fallback** (when publication data unavailable):
 
 | Level | Total Count | Recent Count |
@@ -747,6 +751,12 @@ Risk levels are calculated using rate-based thresholds when publication data is 
 | **high** | ≥11 | ≥5 |
 | **moderate** | ≥6 | ≥3 |
 | **low** | ≥2 | ≥2 |
+
+The count-based levels cannot tell a small venue from a large one whose
+publication volume is unknown: 25 retractions are many for a venue with
+2,000 articles and few for one with 100,000. These levels are marked in the
+reasoning ("by count; publication volume unknown") and with
+`risk_basis: "count"` in the backend data (`"rate"` for rate-based levels).
 
 **Baseline for comparison**: Research literature average is 0.02-0.04% retraction rate (1 per 2,500-5,000 articles).
 

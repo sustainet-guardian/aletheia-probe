@@ -4,7 +4,11 @@
 import pytest
 
 from aletheia_probe.enums import RiskLevel
-from aletheia_probe.risk_calculator import calculate_retraction_risk_level
+from aletheia_probe.risk_calculator import (
+    RETRACTION_THRESHOLDS,
+    calculate_retraction_risk_level,
+    retraction_risk_basis,
+)
 
 
 class TestCalculateRetractionRiskLevel:
@@ -329,7 +333,9 @@ class TestCalculateRetractionRiskLevel:
             == RiskLevel.CRITICAL
         )
 
-        # Single recent publication with single recent retraction = 100% rate
+        # Single recent publication with single recent retraction: the 100%
+        # recent rate is ignored below min_recent_publications, the overall
+        # rate of 1% decides
         assert (
             calculate_retraction_risk_level(
                 total_retractions=1,
@@ -337,7 +343,7 @@ class TestCalculateRetractionRiskLevel:
                 total_publications=100,
                 recent_publications=1,
             )
-            == RiskLevel.CRITICAL
+            == RiskLevel.MODERATE
         )
 
     def test_high_publication_volume_low_risk(self) -> None:
@@ -387,3 +393,52 @@ class TestCalculateRetractionRiskLevel:
             )
             == RiskLevel.HIGH
         )
+
+
+class TestRecentRateMinimumPublications:
+    """The recent rate only counts with enough recent publications (#1104)."""
+
+    def test_small_recent_sample_does_not_override_low_overall_rate(self) -> None:
+        """1 retraction in 5 recent publications (20%) is not CRITICAL."""
+        assert (
+            calculate_retraction_risk_level(
+                total_retractions=1,
+                recent_retractions=1,
+                total_publications=5000,
+                recent_publications=5,
+            )
+            == RiskLevel.NOTE
+        )
+
+    def test_recent_rate_counts_from_minimum(self) -> None:
+        """At min_recent_publications the recent rate applies again."""
+        minimum = RETRACTION_THRESHOLDS.min_recent_publications
+        assert (
+            calculate_retraction_risk_level(
+                total_retractions=1,
+                recent_retractions=1,
+                total_publications=5000,
+                recent_publications=minimum,
+            )
+            == RiskLevel.CRITICAL
+        )
+        assert (
+            calculate_retraction_risk_level(
+                total_retractions=1,
+                recent_retractions=1,
+                total_publications=5000,
+                recent_publications=minimum - 1,
+            )
+            == RiskLevel.NOTE
+        )
+
+
+class TestRetractionRiskBasis:
+    """retraction_risk_basis() tells rate-based from count-based levels."""
+
+    def test_known_volume_is_rate_based(self) -> None:
+        assert retraction_risk_basis(1000) == "rate"
+
+    def test_unknown_volume_is_count_based(self) -> None:
+        assert retraction_risk_basis(None) == "count"
+        assert retraction_risk_basis(0) == "count"
