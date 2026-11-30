@@ -109,8 +109,17 @@ def register_assessment_commands(
         is_flag=True,
         help="Enable relaxed BibTeX parsing to handle malformed files",
     )
+    @click.option(
+        "--require-identifier",
+        is_flag=True,
+        help="Do not assess by venue name entries without DOI and ISSN",
+    )
     def bibtex(
-        bibtex_file: str, verbose: bool, output_format: str, relax_bibtex: bool
+        bibtex_file: str,
+        verbose: bool,
+        output_format: str,
+        relax_bibtex: bool,
+        require_identifier: bool,
     ) -> None:
         """Assess all journals in a BibTeX file for predatory status."""
         context.run_async(
@@ -119,6 +128,7 @@ def register_assessment_commands(
                 verbose,
                 output_format,
                 relax_bibtex,
+                require_identifier,
             )
         )
 
@@ -188,6 +198,11 @@ def register_assessment_commands(
         show_default=True,
         help="Maximum number of .bib files processed concurrently",
     )
+    @click.option(
+        "--require-identifier",
+        is_flag=True,
+        help="Do not assess by venue name entries without DOI and ISSN",
+    )
     def mass_eval(
         input_path: str,
         mode: str,
@@ -200,6 +215,7 @@ def register_assessment_commands(
         collect_cache_file: str,
         cache_ttl_hours: int,
         max_parallel_files: int,
+        require_identifier: bool,
     ) -> None:
         """Run massive multi-file BibTeX evaluation with checkpoint/resume."""
         context.run_async(
@@ -215,6 +231,7 @@ def register_assessment_commands(
                 collect_cache_file=collect_cache_file,
                 cache_ttl_hours=cache_ttl_hours,
                 max_parallel_files=max_parallel_files,
+                require_identifier=require_identifier,
             )
         )
 

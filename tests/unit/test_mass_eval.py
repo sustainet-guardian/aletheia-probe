@@ -60,7 +60,7 @@ async def test_process_single_file_respects_sparse_resume_state(
     monkeypatch.setattr(
         mass_eval.BibtexParser,
         "parse_bibtex_file_all",
-        lambda _path, relax_parsing=False: entries,
+        lambda _path, relax_parsing=False, require_identifier=False: entries,
     )
 
     existing_record_id = mass_eval._record_id_for_entry(bib_file, entries[2])
@@ -136,7 +136,9 @@ async def test_process_single_file_retries_parse_with_relaxed_mode(
     )
     parse_calls: list[bool] = []
 
-    def _fake_parse(_path: Path, relax_parsing: bool = False):
+    def _fake_parse(
+        _path: Path, relax_parsing: bool = False, require_identifier: bool = False
+    ):
         parse_calls.append(relax_parsing)
         if not relax_parsing:
             raise ValueError("duplicate doi field")
@@ -213,7 +215,7 @@ async def test_process_single_file_collect_dedupes_repeated_venues(
     monkeypatch.setattr(
         mass_eval.BibtexParser,
         "parse_bibtex_file_all",
-        lambda _path, relax_parsing=False: entries,
+        lambda _path, relax_parsing=False, require_identifier=False: entries,
     )
 
     collect_calls: list[str] = []

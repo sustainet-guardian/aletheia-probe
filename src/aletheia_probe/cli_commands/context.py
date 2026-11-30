@@ -61,6 +61,7 @@ class AsyncMassEvalMain(Protocol):
         collect_cache_file: str | None = ...,
         cache_ttl_hours: int = ...,
         max_parallel_files: int = ...,
+        require_identifier: bool = ...,
     ) -> Coroutine[Any, Any, None]: ...
 
 
@@ -84,7 +85,7 @@ class CoreCommandContext:
     create_retraction_cache: Callable[[], Any]
     async_assess_publication: AsyncAssessPublication
     run_lookup_cli: RunLookupCli
-    async_bibtex_main: Callable[[str, bool, str, bool], Coroutine[Any, Any, None]]
+    async_bibtex_main: Callable[[str, bool, str, bool, bool], Coroutine[Any, Any, None]]
     async_mass_eval_main: AsyncMassEvalMain
     get_latest_acronym_dataset_url: Callable[[str], tuple[str, str]]
     fetch_https_json: Callable[
