@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added DOAJ's change log of journals withdrawn for not adhering to best practice as a quality indicator (`doaj_withdrawn`). It does not vote: a match by ISSN is reported in the reasoning, together with "listed in DOAJ again" when DOAJ lists the journal today. The arXiv 2025 evaluation showed that as a predatory-list vote this source would override 2,543 legitimate verdicts, and that 16% of the withdrawn journals are reinstated (#1143).
 - Added the ACL Anthology as a legitimate-list backend (`acl_anthology`): the titles of all proceedings volumes, the journals and the venue series of the anthology are synced weekly from its BibTeX export and venue list. In the arXiv 2025 evaluation this source would have moved 66,144 cited references from `unknown` to `legitimate` without contradicting any existing verdict (#1103).
 
 ### Fixed

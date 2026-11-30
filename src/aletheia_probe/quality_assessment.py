@@ -7,8 +7,12 @@ metrics like retraction data, citation patterns, etc.
 
 from typing import Any
 
-from aletheia_probe.enums import EvidenceType
+from aletheia_probe.enums import AssessmentType, EvidenceType
 from aletheia_probe.models import BackendResult, BackendStatus
+
+
+DOAJ_WITHDRAWN_BACKEND = "doaj_withdrawn"
+DOAJ_BACKEND = "doaj"
 
 
 class QualityAssessmentProcessor:
@@ -34,14 +38,19 @@ class QualityAssessmentProcessor:
         Returns:
             Dictionary with quality data including risk_level and total_retractions
         """
-        # Find quality indicator backends (generic, not name-specific)
+        found_indicators = [
+            r
+            for r in backend_results
+            if r.evidence_type == EvidenceType.QUALITY_INDICATOR.value
+            and r.status == BackendStatus.FOUND
+        ]
+
+        self._add_withdrawal_reasoning(found_indicators, backend_results, reasoning)
+
+        # The risk level comes from the indicator that reports one (retraction
+        # data); other indicators only add reasoning.
         quality_result = next(
-            (
-                r
-                for r in backend_results
-                if r.evidence_type == EvidenceType.QUALITY_INDICATOR.value
-                and r.status == BackendStatus.FOUND
-            ),
+            (r for r in found_indicators if r.data and "risk_level" in r.data),
             None,
         )
 
@@ -96,3 +105,30 @@ class QualityAssessmentProcessor:
                 )
 
         return {"risk_level": risk_level, "total_retractions": total_retractions}
+
+    @staticmethod
+    def _add_withdrawal_reasoning(
+        found_indicators: list[BackendResult],
+        backend_results: list[BackendResult],
+        reasoning: list[str],
+    ) -> None:
+        """Report a match in DOAJ's change log of withdrawn journals.
+
+        A withdrawal is an event in time; if DOAJ lists the journal again
+        today, that is said too.
+        """
+        if not any(r.backend_name == DOAJ_WITHDRAWN_BACKEND for r in found_indicators):
+            return
+
+        listed_again = any(
+            r.backend_name == DOAJ_BACKEND
+            and r.status == BackendStatus.FOUND
+            and r.assessment == AssessmentType.LEGITIMATE
+            for r in backend_results
+        )
+        message = (
+            "⚠️ Withdrawn from DOAJ for not adhering to best practice (DOAJ change log)"
+        )
+        if listed_again:
+            message += "; listed in DOAJ again"
+        reasoning.append(message)

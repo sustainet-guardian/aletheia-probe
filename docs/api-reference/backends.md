@@ -129,6 +129,7 @@ YAML structure:
 |---------|---------|--------|
 | **scopus** | Scopus indexing status | `src/aletheia_probe/backends/scopus.py` |
 | **retraction_watch** | Retraction Watch database | `src/aletheia_probe/backends/retraction_watch.py` |
+| **doaj_withdrawn** | DOAJ change log: journals withdrawn for not adhering to best practice (reported in the reasoning, no vote) | `src/aletheia_probe/backends/doaj_withdrawn.py` |
 
 ### Heuristic Analysis
 

@@ -135,6 +135,20 @@ class DataSourceUrlConfig(BaseModel):
         "https://raw.githubusercontent.com/acl-org/acl-anthology/master/data/json/venues.json",
         description="URL for the ACL Anthology venue series list (JSON)",
     )
+    doaj_withdrawn_log_until_2024_url: str = Field(
+        "https://docs.google.com/spreadsheets/d/183mRBRqs2jOyP0qZWXN8dUd02D4vL0Mov_kgYF8HORM/gviz/tq?tqx=out:csv&gid=1650882189",
+        description=(
+            "URL (CSV export) of DOAJ's change log of withdrawn journals, "
+            "19 March 2014 to 31 January 2024"
+        ),
+    )
+    doaj_withdrawn_log_url: str = Field(
+        "https://docs.google.com/spreadsheets/d/1Kv3MbgFSgtSDnEGkA2JacrSjunRu0umHeZCtcMeqO5E/gviz/tq?tqx=out:csv&gid=2104690845",
+        description=(
+            "URL (CSV export) of DOAJ's current change log of withdrawn journals, "
+            "since 1 February 2024"
+        ),
+    )
     pubmed_nlm_medline_url: str = Field(
         "https://ftp.ncbi.nlm.nih.gov/pubmed/J_Medline.txt",
         description="URL for NCBI MEDLINE journal list flat file",
