@@ -17,6 +17,20 @@ from ..logging_config import get_detail_logger, get_status_logger
 # (normalized_name, source_id, display_name, issn, eissn, publisher)
 JournalUpsertRow = tuple[str, int, str, str | None, str | None, str | None]
 
+# Tables whose rows belong to one journal row. The schema declares
+# ON DELETE CASCADE, but SQLite only enforces it with PRAGMA foreign_keys,
+# which the cache connections do not set; the rows are deleted explicitly.
+_JOURNAL_CHILD_TABLES = (
+    "journal_names",
+    "journal_urls",
+    "source_assessments",
+    "retraction_statistics",
+)
+# A fetch that delivers fewer than this share of a source's current rows is
+# more likely incomplete (e.g. a failed page of a paginated list) than a
+# list that shrank; its missing rows are then kept.
+MIN_SHARE_FOR_STALE_REMOVAL = 0.5
+
 
 class AsyncDBWriter:
     """Handles database writes asynchronously to prevent blocking."""
@@ -300,6 +314,65 @@ class AsyncDBWriter:
             f"Journal upserts completed: total_input={total_input}, unique={unique_journals}"
         )
         return normalized_names, unique_journals, total_input
+
+    def _remove_stale_journals(
+        self,
+        cursor: sqlite3.Cursor,
+        source_id: int,
+        source_name: str,
+        current_names: set[str],
+        previous_count: int,
+    ) -> int:
+        """Delete this source's journal rows that its latest fetch no longer has.
+
+        Every sync is a full fetch of the source, so a row missing from it was
+        removed from the upstream list; keeping it would keep its vote.
+
+        Args:
+            cursor: Database cursor inside the write transaction
+            source_id: Database ID of the data source owning the rows
+            source_name: Name of the data source (for logging)
+            current_names: Normalized names delivered by the latest fetch
+            previous_count: Number of this source's rows before the write
+
+        Returns:
+            Number of journal rows removed
+        """
+        if len(current_names) < previous_count * MIN_SHARE_FOR_STALE_REMOVAL:
+            self.status_logger.warning(
+                f"    DBWriter: {source_name} delivered {len(current_names)} "
+                f"entries, less than half of the {previous_count} cached; "
+                "keeping entries missing from this fetch"
+            )
+            return 0
+
+        cursor.execute(
+            "CREATE TEMP TABLE IF NOT EXISTS current_names (name TEXT PRIMARY KEY)"
+        )
+        cursor.execute("DELETE FROM current_names")
+        cursor.executemany(
+            "INSERT OR IGNORE INTO current_names (name) VALUES (?)",
+            [(name,) for name in current_names],
+        )
+        stale_ids = (
+            "SELECT id FROM journals WHERE source_id = ? "
+            "AND normalized_name NOT IN (SELECT name FROM current_names)"
+        )
+        for table in _JOURNAL_CHILD_TABLES:
+            cursor.execute(
+                f"DELETE FROM {table} WHERE journal_id IN ({stale_ids})",  # nosec B608 - table names are constants
+                (source_id,),
+            )
+        cursor.execute(f"DELETE FROM journals WHERE id IN ({stale_ids})", (source_id,))  # nosec B608 - constant query
+        removed: int = cursor.rowcount
+        cursor.execute("DELETE FROM current_names")
+
+        if removed:
+            self.status_logger.info(
+                f"    DBWriter: {source_name} - removed {removed} entries no "
+                "longer in the source"
+            )
+        return removed
 
     def _get_journal_ids(
         self, cursor: sqlite3.Cursor, normalized_names: list[str], source_id: int
@@ -674,8 +747,18 @@ class AsyncDBWriter:
         Returns:
             Tuple of (unique_journals, total_input_records)
         """
+        cursor.execute(
+            "SELECT COUNT(*) FROM journals WHERE source_id = ?", (source_id,)
+        )
+        row = cursor.fetchone()
+        previous_count = int(row[0]) if row else 0
+
         normalized_names, unique_journals, total_input_records = (
             self._prepare_and_upsert_journals(cursor, journals, source_id)
+        )
+
+        self._remove_stale_journals(
+            cursor, source_id, source_name, set(normalized_names), previous_count
         )
 
         existing_journals = self._get_journal_ids(cursor, normalized_names, source_id)
