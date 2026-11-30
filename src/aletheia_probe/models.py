@@ -84,6 +84,10 @@ class QueryInput(BaseModel):
         None,
         description="Structured normalization payload passed to backends",
     )
+    # Identifiers of the cited article itself (not of the venue), e.g. from a
+    # BibTeX entry. Backends may use them for article-specific evidence.
+    url: str | None = Field(None, description="URL of the cited article")
+    doi: str | None = Field(None, description="DOI of the cited article")
 
 
 class BackendResult(BaseModel):

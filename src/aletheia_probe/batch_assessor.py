@@ -3,6 +3,7 @@
 
 import io
 import logging
+import re
 import time
 from pathlib import Path
 
@@ -16,9 +17,11 @@ from .models import (
     AssessmentResult,
     BibtexAssessmentResult,
     BibtexEntry,
+    QueryInput,
     VenueType,
 )
 from .normalizer import input_normalizer
+from .validation import normalize_issn
 
 
 class BibtexBatchAssessor:
@@ -259,6 +262,7 @@ class BibtexBatchAssessor:
         # Normalize the journal name for assessment
         query_input = input_normalizer.normalize(entry.journal_name)
         query_input.venue_type = entry.venue_type
+        BibtexBatchAssessor._add_entry_identifiers(query_input, entry)
         normalized_name = (
             query_input.normalized_venue.name if query_input.normalized_venue else None
         )
@@ -266,9 +270,21 @@ class BibtexBatchAssessor:
             f"Normalized journal name: {normalized_name}, venue type: {entry.venue_type.value}"
         )
 
-        # Create a cache key using lowercase normalized name for case-insensitive matching
-        cache_key = (
-            normalized_name.lower() if normalized_name else entry.journal_name.lower()
+        # Entries of the same venue share one assessment. The key holds every
+        # input the backends receive, so that a backend using an entry's
+        # ISSN, DOI or URL gets each distinct combination; the lowercase name
+        # makes case variants share the result.
+        venue = query_input.normalized_venue
+        cache_key = "|".join(
+            [
+                normalized_name.lower()
+                if normalized_name
+                else entry.journal_name.lower(),
+                (venue.issn or "") if venue else "",
+                (venue.eissn or "") if venue else "",
+                query_input.doi or "",
+                query_input.url or "",
+            ]
         )
 
         # Check if we've already assessed this venue (case-insensitive)
@@ -293,6 +309,41 @@ class BibtexBatchAssessor:
         )
 
         return assessment
+
+    @staticmethod
+    def _add_entry_identifiers(query_input: QueryInput, entry: BibtexEntry) -> None:
+        """Pass the identifiers of a BibTeX entry on to the backends.
+
+        The venue name alone is what gets normalized; the entry's own ``url``,
+        ``doi`` and ``issn`` fields would otherwise never reach a backend.
+        An ISSN given in the name takes precedence over the ``issn`` field.
+        """
+        query_input.url = entry.url.strip() if entry.url and entry.url.strip() else None
+        query_input.doi = entry.doi.strip() if entry.doi and entry.doi.strip() else None
+
+        venue = query_input.normalized_venue
+        if venue is None or not entry.issn:
+            return
+        # The field may list print and electronic ISSN, e.g. "1234-5678, 8765-4321".
+        issns = [
+            issn
+            for issn in (
+                normalize_issn(part) for part in re.split(r"[,;/\s]+", entry.issn)
+            )
+            if issn
+        ]
+        # The dispatcher rebuilds the venue payload from ``input_identifiers``
+        # (the identifiers the input itself provided), so they are set there.
+        identifiers = venue.input_identifiers
+        for issn in issns:
+            if issn in (identifiers.get("issn"), identifiers.get("eissn")):
+                continue
+            if not identifiers.get("issn"):
+                identifiers["issn"] = issn
+            elif not identifiers.get("eissn"):
+                identifiers["eissn"] = issn
+        venue.issn = identifiers.get("issn")
+        venue.eissn = identifiers.get("eissn")
 
     @staticmethod
     def _update_counters(
