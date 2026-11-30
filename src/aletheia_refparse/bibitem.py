@@ -28,17 +28,25 @@ from .identity import identity_basis
 from .record import Entry, SourceRecord, sha256_of_bytes
 
 
-PARSER_VERSION = "0.4.0"
+PARSER_VERSION = "0.4.2"
 
 _ENV_RE = re.compile(r"\\begin\{thebibliography\}.*?\\end\{thebibliography\}", re.S)
-_ITEM_RE = re.compile(r"\\bibitem(?:\[[^\]]*\])?\{([^}]+)\}")
+_ITEM_RE = re.compile(r"\\bibitem\s*(?:\[[^\]]*\]\s*)?\{([^}]+)\}")
 _DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"<>{}]+")
+# New-style identifiers, also as a macro argument: "\mn@eprint {arXiv} {1509.08473}".
 _ARXIV_RE = re.compile(
-    r"(?:arXiv:\s*|arxiv\.org/abs/)(\d{4}\.\d{4,5})(?:v\d+)?", re.IGNORECASE
+    r"(?:arXiv:\s*|arxiv\.org/abs/|arXiv\}\s*\{\s*)(\d{4}\.\d{4,5})(?:v\d+)?",
+    re.IGNORECASE,
 )
-# Old-style arXiv identifiers such as hep-th/0403127, only with a clear marker.
+# Old-style identifiers such as hep-th/0403127. The archive name must be a known
+# arXiv archive and the number has seven digits, so no marker is needed. This also
+# catches misspelt markers such as "Arxive: gr-qc/0012104".
+_ARXIV_ARCHIVES = (
+    "astro-ph|cond-mat|gr-qc|hep-ex|hep-lat|hep-ph|hep-th|math-ph|nlin|nucl-ex|"
+    "nucl-th|physics|quant-ph|q-bio|q-fin|stat|math|cs"
+)
 _ARXIV_OLD_RE = re.compile(
-    r"(?:arXiv:\s*|arxiv\.org/abs/|\[)([a-z][a-z\-]*(?:\.[A-Za-z]{2})?/\d{7})",
+    rf"(?<![A-Za-z0-9.-])((?:{_ARXIV_ARCHIVES})(?:\.[A-Za-z]{{2}})?/\d{{7}})(?!\d)",
     re.IGNORECASE,
 )
 _ISSN_RE = re.compile(r"(?<![\d-])(\d{4})-(\d{3}[\dXx])(?![\d-])")

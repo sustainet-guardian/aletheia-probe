@@ -202,3 +202,46 @@ def test_journal_macro_table(tmp_path: Path) -> None:
     )
     assert entry.fields["journal"] == "ApJL"
     assert entry.field_origin["journal"] == "macro"
+
+
+def test_arxiv_identifier_as_macro_argument(tmp_path: Path) -> None:
+    entry = _one_item(
+        tmp_path,
+        "\\bibitem{Lacey15} {Lacey} C.~G., et~al., 2015, preprint "
+        "(\\mn@eprint {arXiv} {1509.08473})",
+    )
+    assert entry.fields["arxiv_id"] == "1509.08473"
+    assert entry.identity_basis == "arxiv"
+
+
+def test_old_style_identifier_with_misspelt_marker(tmp_path: Path) -> None:
+    entry = _one_item(
+        tmp_path,
+        "\\bibitem{M01} A.~Miyazaki, Arxive: gr-qc/0012104.",
+    )
+    assert entry.fields["arxiv_id"] == "gr-qc/0012104"
+
+
+def test_preprint_server_name_without_identifier(tmp_path: Path) -> None:
+    entry = _one_item(
+        tmp_path,
+        "\\bibitem{brendle3} S.~Brendle, \\emph{Rotational symmetry of "
+        "self-similar solutions to the {R}icci flow}, ArXiv Preprint Server "
+        "-- http://arxiv.org, 2012.",
+    )
+    assert entry.fields["arxiv_id"] is None
+    assert entry.identity_basis == "none"
+
+
+def test_bibitem_with_space_before_optional_label(tmp_path: Path) -> None:
+    text = (
+        "\\begin{thebibliography}{2}\n"
+        "\\bibitem [{\\citenamefont {Asboth}(2024)}]{Asboth2024}%\n"
+        "A.~Asboth, Some title, Phys. Rev. Lett. {\\bf 12}, 1 (2024).\n"
+        "\\bibitem{Second} B.~Second, Other title (2020).\n"
+        "\\end{thebibliography}\n"
+    )
+    path = tmp_path / "spaced.tex"
+    path.write_text(text, encoding="utf-8")
+    record = parse_bibitem_file(path)
+    assert [entry.key for entry in record.entries] == ["Asboth2024", "Second"]
