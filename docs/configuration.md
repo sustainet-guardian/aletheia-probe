@@ -349,6 +349,27 @@ backends:
 - `data_source_urls.doaj_withdrawn_log_until_2024_url`: change log from 19 March 2014 to 31 January 2024 (no longer updated)
 - `data_source_urls.doaj_withdrawn_log_url`: current change log, since 1 February 2024
 
+### CryptoBib Backend
+
+```yaml
+backends:
+  cryptobib:
+    enabled: true
+    weight: 1.0
+    timeout: 10
+    config: {}
+```
+
+**Behavior**:
+- Legitimate list of the venue series curated by [CryptoBib](https://cryptobib.di.ens.fr/) (CRYPTO, EUROCRYPT, ASIACRYPT, CHES, TCC, PKC, CCS, NDSS, IEEE S&P, Journal of Cryptology, ...)
+- Downloads `crypto.bib` (~42 MB) and the four abbreviation files `abbrev0.bib` ... `abbrev3.bib`, and stores each volume name in all four spellings, since a citation from CryptoBib carries whichever spelling its author used
+- Only entries of the curated series (BibTeX key with a series label such as `C:` or `EC:`); individual papers from other journals that CryptoBib also lists are ignored
+- Venues are matched by name only
+- Synced weekly as part of the default `sync`
+
+**Related URL setting**:
+- `data_source_urls.cryptobib_export_base_url`: Defaults to the `cryptobib/export` GitHub repository
+
 ### ACL Anthology Backend
 
 ```yaml

@@ -97,11 +97,12 @@ This tool acts as a **data aggregator** - it doesn't provide data itself, but co
 - **CORE Conferences (ICORE/CORE)** - Ranked conference venues from the CORE portal
 - **CORE Journals (legacy)** - Ranked journals from the CORE journal portal (latest list: CORE2020)
 - **DOAJ Withdrawn** - DOAJ's change log of journals withdrawn for not adhering to best practice (quality indicator, no vote)
+- **CryptoBib** - Venue series of the CryptoBib cryptography bibliography (CRYPTO, EUROCRYPT, CHES, TCC, Journal of Cryptology, ...)
 - **ACL Anthology** - Proceedings volumes, journals and venue series of the ACL Anthology (computational linguistics / NLP)
 
 The tool analyzes publication patterns, citation metrics, and metadata quality to provide comprehensive coverage beyond traditional blacklist/whitelist approaches.
 
-**Note on Conference Assessment**: Conference checking now combines curated predatory conference signals (Kscien) with curated legitimacy signals from DBLP, CORE/ICORE ranked venues and the ACL Anthology. Coverage is strongest for computer science venues.
+**Note on Conference Assessment**: Conference checking now combines curated predatory conference signals (Kscien) with curated legitimacy signals from DBLP, CORE/ICORE ranked venues, the ACL Anthology and CryptoBib. Coverage is strongest for computer science venues.
 
 ## Quick Start
 
@@ -135,6 +136,7 @@ These provide authoritative yes/no decisions for journals they cover:
 | **DBLP Venues** | Legitimate venues (CS) | dump-derived | Curated DBLP journals and conference series from local XML cache |
 | **CORE Conferences** | Legitimate ranked conferences | ~825 entries (ICORE2026 ranked) | CORE/ICORE conference rankings portal |
 | **CORE Journals (legacy)** | Legitimate ranked journals | ~582 entries (CORE2020 ranked) | CORE journal rankings portal (discontinued, no post-2020 updates) |
+| **CryptoBib** | Legitimate venues (cryptography) | ~2,700 venue names | Volume names of the venue series curated by CryptoBib |
 | **ACL Anthology** | Legitimate venues (NLP) | ~6,000 venue names | Proceedings volumes, journals and venue series from the ACL Anthology BibTeX export |
 | **DOAJ Withdrawn** | Quality indicator | ~4,100 journals | Journals withdrawn from DOAJ for not adhering to best practice; reported in the reasoning, does not vote |
 | **Retraction Watch** | Quality indicator | ~27,000 journals | Retraction rates and patterns for quality assessment |
@@ -165,6 +167,7 @@ Journal Query → [Curated Databases + Pattern Analyzers] → Combined Assessmen
                  ├─ Kscien databases
                  ├─ CORE Conferences / CORE Journals
                  ├─ ACL Anthology (NLP venues)
+                 ├─ CryptoBib (cryptography venues)
                  ├─ Retraction Watch (quality)
                  ├─ OpenAlex Analyzer (patterns)
                  ├─ Crossref Analyzer (metadata)
