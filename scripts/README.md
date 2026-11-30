@@ -56,6 +56,32 @@ Python script for analyzing retraction data patterns.
 
 Integration testing script for OpenAlex API interactions.
 
+### `venue_resolution_benchmark.py`
+
+Measures how well venue names alone resolve to the right venue, without a
+hand-maintained answer list: the reference answer comes from each entry's
+DOI (Crossref: journal ISSN, or proceedings title and event). aletheia-probe
+is given only the venue name and its match is compared with that answer.
+
+```bash
+python scripts/venue_resolution_benchmark.py select CORPUS_DIR -o testset.jsonl --limit 1000
+python scripts/venue_resolution_benchmark.py reference testset.jsonl --cache reference.jsonl
+python scripts/venue_resolution_benchmark.py measure testset.jsonl --reference reference.jsonl -o results.jsonl
+python scripts/venue_resolution_benchmark.py compare results-before.jsonl results-after.jsonl -v
+```
+
+- `select` reads `.bib` files (and `aletheia_refparse` JSONL) and keeps one
+  entry with a DOI per distinct venue string, the most frequent first;
+  preprints are skipped. Deterministic for the same input and `--seed`.
+- `reference` caches the Crossref answers, so later runs need no network.
+- `measure` runs the BibTeX venue name through the dispatcher. By default
+  the live API backends and the OpenAlex ISSN lookup are skipped (fast and
+  repeatable); `--with-api` includes them.
+- Judgements: `correct`/`wrong` by ISSN; `plausible`/`doubtful` by name for
+  proceedings without ISSN (word overlap with the proceedings title or event
+  name, or the event acronym); `not_found`; `no_reference` (DOI unknown to
+  Crossref).
+
 ## Notes
 
 - All shell scripts are executable (`chmod +x`)
