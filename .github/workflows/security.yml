@@ -20,18 +20,30 @@ jobs:
       with:
         python-version: "3.11"
 
-    - name: Install dependencies
+    - name: Install project
       run: |
         python -m pip install --upgrade pip
-        pip install -e . bandit semgrep
+        pip install -e .
 
-    # Scans the installed project dependencies; safety runs from its own
-    # virtual environment so its dependency pins do not hold back packages
-    # of the scanned environment.
+    # The scan covers the whole environment, including the runner's
+    # preinstalled build tooling.  Upgrade setuptools so the report does not
+    # list advisories against a version this project neither pins nor ships.
+    - name: Upgrade build tooling before scanning
+      run: |
+        python -m pip install --upgrade setuptools wheel
+
+    # Scans the project dependencies only: it runs before bandit and semgrep
+    # are installed, so their dependencies are not reported. safety itself
+    # runs from its own virtual environment so its dependency pins do not
+    # hold back packages of the scanned environment.
     - name: Run safety check
       run: |
         scripts/scan-dependencies.sh --save-json safety-report.json
       continue-on-error: true
+
+    - name: Install security linters
+      run: |
+        pip install bandit semgrep
 
     - name: Run bandit security linter
       run: |
