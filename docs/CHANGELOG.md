@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- No unreleased changes yet.
+- Added the ACL Anthology as a legitimate-list backend (`acl_anthology`): the titles of all proceedings volumes, the journals and the venue series of the anthology are synced weekly from its BibTeX export and venue list. In the arXiv 2025 evaluation this source would have moved 66,144 cited references from `unknown` to `legitimate` without contradicting any existing verdict (#1103).
 
 ### Fixed
 

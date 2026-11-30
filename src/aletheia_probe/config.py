@@ -127,6 +127,14 @@ class DataSourceUrlConfig(BaseModel):
         "CORE2020",
         description="Default source filter for CORE journal rankings",
     )
+    acl_anthology_bibtex_url: str = Field(
+        "https://aclanthology.org/anthology.bib.gz",
+        description="URL for the ACL Anthology full BibTeX export (gzip)",
+    )
+    acl_anthology_venues_url: str = Field(
+        "https://raw.githubusercontent.com/acl-org/acl-anthology/master/data/json/venues.json",
+        description="URL for the ACL Anthology venue series list (JSON)",
+    )
     pubmed_nlm_medline_url: str = Field(
         "https://ftp.ncbi.nlm.nih.gov/pubmed/J_Medline.txt",
         description="URL for NCBI MEDLINE journal list flat file",

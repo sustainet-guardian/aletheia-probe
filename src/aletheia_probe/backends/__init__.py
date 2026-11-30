@@ -3,6 +3,7 @@
 
 # Import backends to register them
 from . import (
+    acl_anthology,
     algerian_ministry,
     bealls,
     core_conferences,
@@ -30,6 +31,7 @@ from . import (
 
 
 __all__ = [
+    "acl_anthology",
     "algerian_ministry",
     "bealls",
     "core_conferences",
