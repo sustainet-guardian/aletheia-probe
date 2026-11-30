@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Data source implementations for journal list updates."""
 
+from .acl_anthology import AclAnthologySource
 from .algerian import AlgerianMinistrySource
 from .bealls import BeallsListSource
 from .core import CoreConferenceSource, CoreJournalSource
@@ -25,6 +26,7 @@ from .ugc_care import (
 
 
 __all__ = [
+    "AclAnthologySource",
     "AlgerianMinistrySource",
     "BeallsListSource",
     "CustomListSource",

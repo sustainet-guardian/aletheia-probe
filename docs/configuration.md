@@ -329,6 +329,28 @@ backends:
 **Related URL setting**:
 - `data_source_urls.dblp_xml_dump_url`: Defaults to `https://dblp.org/xml/dblp.xml.gz`
 
+### ACL Anthology Backend
+
+```yaml
+backends:
+  acl_anthology:
+    enabled: true
+    weight: 1.0
+    timeout: 10
+    config: {}
+```
+
+**Behavior**:
+- Legitimate list of the venues in the [ACL Anthology](https://aclanthology.org/) (computational linguistics / NLP)
+- Downloads the anthology's full BibTeX export (`anthology.bib.gz`, ~14 MB) and its venue list (`venues.json`)
+- Stores the title of every proceedings volume (as cited in `booktitle`), the anthology's journals, and the full names of its venue series
+- Venues are matched by name only; the export carries no ISSNs for proceedings
+- Synced weekly as part of the default `sync`
+
+**Related URL settings**:
+- `data_source_urls.acl_anthology_bibtex_url`: Defaults to `https://aclanthology.org/anthology.bib.gz`
+- `data_source_urls.acl_anthology_venues_url`: Defaults to the `data/json/venues.json` file of the `acl-org/acl-anthology` GitHub repository
+
 ### Scopus Backend
 
 ```yaml

@@ -96,10 +96,11 @@ This tool acts as a **data aggregator** - it doesn't provide data itself, but co
 - **DBLP Venues** - Curated computer science journals and conference series from DBLP XML
 - **CORE Conferences (ICORE/CORE)** - Ranked conference venues from the CORE portal
 - **CORE Journals (legacy)** - Ranked journals from the CORE journal portal (latest list: CORE2020)
+- **ACL Anthology** - Proceedings volumes, journals and venue series of the ACL Anthology (computational linguistics / NLP)
 
 The tool analyzes publication patterns, citation metrics, and metadata quality to provide comprehensive coverage beyond traditional blacklist/whitelist approaches.
 
-**Note on Conference Assessment**: Conference checking now combines curated predatory conference signals (Kscien) with curated legitimacy signals from DBLP and CORE/ICORE ranked venues. Coverage is strongest for computer science venues.
+**Note on Conference Assessment**: Conference checking now combines curated predatory conference signals (Kscien) with curated legitimacy signals from DBLP, CORE/ICORE ranked venues and the ACL Anthology. Coverage is strongest for computer science venues.
 
 ## Quick Start
 
@@ -133,6 +134,7 @@ These provide authoritative yes/no decisions for journals they cover:
 | **DBLP Venues** | Legitimate venues (CS) | dump-derived | Curated DBLP journals and conference series from local XML cache |
 | **CORE Conferences** | Legitimate ranked conferences | ~825 entries (ICORE2026 ranked) | CORE/ICORE conference rankings portal |
 | **CORE Journals (legacy)** | Legitimate ranked journals | ~582 entries (CORE2020 ranked) | CORE journal rankings portal (discontinued, no post-2020 updates) |
+| **ACL Anthology** | Legitimate venues (NLP) | ~6,000 venue names | Proceedings volumes, journals and venue series from the ACL Anthology BibTeX export |
 | **Retraction Watch** | Quality indicator | ~27,000 journals | Retraction rates and patterns for quality assessment |
 | **Institutional Lists** | Custom whitelist/blacklist | Organization-specific | Local policy enforcement |
 
@@ -160,6 +162,7 @@ Journal Query → [Curated Databases + Pattern Analyzers] → Combined Assessmen
                  ├─ PredatoryJournals.org
                  ├─ Kscien databases
                  ├─ CORE Conferences / CORE Journals
+                 ├─ ACL Anthology (NLP venues)
                  ├─ Retraction Watch (quality)
                  ├─ OpenAlex Analyzer (patterns)
                  ├─ Crossref Analyzer (metadata)
