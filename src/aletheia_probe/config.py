@@ -135,6 +135,10 @@ class DataSourceUrlConfig(BaseModel):
         "https://raw.githubusercontent.com/acl-org/acl-anthology/master/data/json/venues.json",
         description="URL for the ACL Anthology venue series list (JSON)",
     )
+    cryptobib_export_base_url: str = Field(
+        "https://raw.githubusercontent.com/cryptobib/export/master/",
+        description=("Base URL of the CryptoBib export (crypto.bib and abbrev0-3.bib)"),
+    )
     doaj_withdrawn_log_until_2024_url: str = Field(
         "https://docs.google.com/spreadsheets/d/183mRBRqs2jOyP0qZWXN8dUd02D4vL0Mov_kgYF8HORM/gviz/tq?tqx=out:csv&gid=1650882189",
         description=(

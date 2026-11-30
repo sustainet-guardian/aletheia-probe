@@ -122,6 +122,7 @@ YAML structure:
 | **doaj** | Directory of Open Access Journals | `src/aletheia_probe/backends/doaj.py` |
 | **dblp_venues** | DBLP curated venue series (CS journals + conferences) | `src/aletheia_probe/backends/dblp_venues.py` |
 | **acl_anthology** | ACL Anthology venues (computational linguistics / NLP) | `src/aletheia_probe/backends/acl_anthology.py` |
+| **cryptobib** | CryptoBib venue series (cryptography) | `src/aletheia_probe/backends/cryptobib.py` |
 
 ### Quality Indicators
 
