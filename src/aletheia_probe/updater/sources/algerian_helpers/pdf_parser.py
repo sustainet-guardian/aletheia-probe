@@ -18,6 +18,13 @@ from ....logging_config import describe_exception, get_detail_logger, get_status
 detail_logger = get_detail_logger()
 status_logger = get_status_logger()
 
+# An entry starts with its number; long rows put the number on a line of its own.
+_ENTRY_NUMBER_PATTERN = re.compile(r"^\d+(?:\s+|$)")
+# The table header row, repeated at the top of every page.
+_HEADER_ROW_PATTERN = re.compile(r"^N°\s*(?:Les Revues|Editeurs)\s+URL$", re.IGNORECASE)
+# A URL that directly follows another one without a space ("...com/https://...").
+_GLUED_URL_PATTERN = re.compile(r"(?<=\S)(?=https?://)")
+
 
 class PDFTextExtractor:
     """Extracts and parses text from PDF files."""
@@ -144,17 +151,22 @@ class PDFTextExtractor:
             line = line.strip()
 
             # Skip empty lines and headers
-            if not line or line in [
-                "N°",
-                "Les Revues",
-                "Editeurs",
-                "URL",
-                "République Algérienne",
-            ]:
+            if (
+                not line
+                or line
+                in [
+                    "N°",
+                    "Les Revues",
+                    "Editeurs",
+                    "URL",
+                    "République Algérienne",
+                ]
+                or _HEADER_ROW_PATTERN.match(line)
+            ):
                 continue
 
             # Look for numbered entries (entries start with numbers)
-            if re.match(r"^\d+\s+", line):
+            if _ENTRY_NUMBER_PATTERN.match(line):
                 # Process previous entry if exists
                 if current_entry:
                     entry = self._extract_entry_from_text(
@@ -165,8 +177,9 @@ class PDFTextExtractor:
 
                 # Start new entry
                 current_entry = line
-            else:
-                # Continue current entry
+            elif current_entry:
+                # Continue current entry; text before the first entry is the
+                # cover page.
                 current_entry += " " + line
 
         # Process the last entry
@@ -198,19 +211,27 @@ class PDFTextExtractor:
             Structured entry data or None
         """
         # Remove number prefix and clean text
-        entry_text = re.sub(r"^\d+\s+", "", entry_text).strip()
+        entry_text = _ENTRY_NUMBER_PATTERN.sub("", entry_text, count=1).strip()
 
         if not entry_text:
             return None
 
-        # Extract URLs (multiple URLs can be present)
-        urls = re.findall(self.url_pattern, entry_text)
+        # The name column precedes the URL column. The PDF wraps long URLs
+        # onto the next line (or splits them at a space), so any text after
+        # the first URL belongs to the URL before it, not to the name.
+        name_tokens: list[str] = []
+        urls: list[str] = []
+        for token in _GLUED_URL_PATTERN.sub(" ", entry_text).split():
+            if re.match(self.url_pattern, token):
+                urls.append(token)
+            elif token.lower().startswith("www."):
+                urls.append(f"http://{token}")
+            elif urls:
+                urls[-1] += token
+            else:
+                name_tokens.append(token)
 
-        # Remove URLs to get clean name
-        name_text = re.sub(self.url_pattern, "", entry_text).strip()
-
-        # Clean up extra spaces
-        name_text = re.sub(r"\s+", " ", name_text).strip()
+        name_text = " ".join(name_tokens)
 
         if not name_text:
             return None

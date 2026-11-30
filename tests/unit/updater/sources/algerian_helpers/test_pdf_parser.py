@@ -90,3 +90,92 @@ class TestPDFTextExtractor:
         entries = extractor.parse_pdf_file(pdf_path, 2024)
 
         assert len(entries) == 0
+
+
+class TestEntryTextLayout:
+    """Layout artefacts of the ministry's PDF tables (text as pypdf extracts it)."""
+
+    @pytest.fixture
+    def extractor(self) -> PDFTextExtractor:
+        return PDFTextExtractor()
+
+    def _parse(self, extractor: PDFTextExtractor, text: str) -> list[dict]:
+        return extractor._parse_entry_text(text, "test.pdf", 2024)
+
+    def test_cover_page_is_not_an_entry(self, extractor: PDFTextExtractor) -> None:
+        text = (
+            "République Algérienne Démocratique et Populaire\n"
+            "Liste des revues scientifiques prédatrices\n"
+            "N° Les Revues URL\n"
+            "1 First Journal http://first.example/\n"
+        )
+        entries = self._parse(extractor, text)
+        assert [e["journal_name"] for e in entries] == ["First Journal"]
+
+    def test_page_header_row_is_skipped(self, extractor: PDFTextExtractor) -> None:
+        text = (
+            "32 African Journal of Biological Sciences https://www.afjbs.com/\n"
+            "N° Les Revues URL\n"
+            "33 Next Journal http://next.example/\n"
+            "N° Editeurs URL\n"
+        )
+        entries = self._parse(extractor, text)
+        assert [e["journal_name"] for e in entries] == [
+            "African Journal of Biological Sciences",
+            "Next Journal",
+        ]
+
+    def test_wrapped_url_is_rejoined(self, extractor: PDFTextExtractor) -> None:
+        text = (
+            "125 Atomic Spectroscopy\n"
+            "http://atomicspectroscoopyjournal.com/index.php/at-\n"
+            "spectrosc/\n"
+            "http://www.at-spectrosc.com/as/home\n"
+        )
+        entry = self._parse(extractor, text)[0]
+        assert entry["journal_name"] == "Atomic Spectroscopy"
+        assert entry["metadata"]["urls"] == [
+            "http://atomicspectroscoopyjournal.com/index.php/at-spectrosc/",
+            "http://www.at-spectrosc.com/as/home",
+        ]
+
+    def test_url_split_at_space_is_rejoined(self, extractor: PDFTextExtractor) -> None:
+        text = (
+            "140 Beijing Ligong Daxue Xuebao "
+            "https://chn.oversea.cnki.net/KNavi/JournalDetail?pcode=CJF D&pykm=BJLG\n"
+        )
+        entry = self._parse(extractor, text)[0]
+        assert entry["journal_name"] == "Beijing Ligong Daxue Xuebao"
+        assert entry["metadata"]["urls"] == [
+            "https://chn.oversea.cnki.net/KNavi/JournalDetail?pcode=CJFD&pykm=BJLG"
+        ]
+
+    def test_glued_urls_are_split(self, extractor: PDFTextExtractor) -> None:
+        text = "7 Some Publisher http://www.ceser.in/http://ceserpublications.com/\n"
+        entry = self._parse(extractor, text)[0]
+        assert entry["metadata"]["urls"] == [
+            "http://www.ceser.in/",
+            "http://ceserpublications.com/",
+        ]
+
+    def test_url_without_scheme_leaves_name(self, extractor: PDFTextExtractor) -> None:
+        entry = self._parse(extractor, "9 Biogecko www.biogecko.co.nz/\n")[0]
+        assert entry["journal_name"] == "Biogecko"
+        assert entry["metadata"]["urls"] == ["http://www.biogecko.co.nz/"]
+
+    def test_number_on_its_own_line_starts_entry(
+        self, extractor: PDFTextExtractor
+    ) -> None:
+        text = (
+            "306 Dr.BGR Publications http://www.drbgrpublications.in/\n"
+            "307\n"
+            "DRUNPP Sarajevo (Society for Development of\n"
+            "Teaching and Business Processes)\n"
+            "http://www.drunpp.ba/\n"
+        )
+        entries = self._parse(extractor, text)
+        assert [e["journal_name"] for e in entries] == [
+            "Dr.BGR Publications",
+            "DRUNPP Sarajevo (Society for Development of Teaching and Business Processes)",
+        ]
+        assert entries[1]["metadata"]["urls"] == ["http://www.drunpp.ba/"]
