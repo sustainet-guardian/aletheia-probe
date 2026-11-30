@@ -88,7 +88,8 @@ BibTeX fields that the tool reads (added in version 3):
 - `series`, `organization`: conference series and organization
 - `isbn`: ISBN
 - `howpublished`: used by the preprint check
-- `eprint`, `archiveprefix`: used by the preprint check
+- `eprint`: used by the preprint check
+- `archiveprefix`: not read by the tool; kept for checks in the preprocessing
 
 For entries from `.bbl` and `\bibitem` text (`.bbl` or `thebibliography`) the BibTeX-only fields
 (`author`, `journaltitle`, `series`, `organization`, `isbn`, `howpublished`,
