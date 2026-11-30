@@ -350,6 +350,64 @@ class TestRetractionWatchBackend:
             # Still cached because NOT_FOUND should be cached
             mock_cache_result.assert_called_once()
 
+    @pytest.mark.asyncio
+    async def test_search_by_issn_warns_about_multiple_matches(
+        self, backend: RetractionWatchBackend
+    ) -> None:
+        """Several rows for one ISSN are reported, not silently reduced to one."""
+        rows = [
+            {"display_name": "Journal A", "issn": "1234-5679", "eissn": None},
+            {"display_name": "Journal B", "issn": "1234-5679", "eissn": "2345-6789"},
+        ]
+        with (
+            patch.object(backend.journal_cache, "search_journals", return_value=rows),
+            patch("aletheia_probe.backends.base.status_logger") as mock_status,
+        ):
+            result = await backend._search_by_issn("1234-5679")
+
+        assert result == rows[0]
+        mock_status.warning.assert_called_once()
+        message = mock_status.warning.call_args[0][0]
+        assert "ISSN 1234-5679 matches 2 entries" in message
+        assert "'Journal A'" in message
+        assert "'Journal B'" in message
+
+    @pytest.mark.asyncio
+    async def test_search_by_name_warns_about_multiple_matches(
+        self, backend: RetractionWatchBackend
+    ) -> None:
+        """Several rows for one name are reported, not silently reduced to one."""
+        rows = [
+            {"display_name": "Nature", "issn": "0028-0836", "eissn": None},
+            {"display_name": "Nature", "issn": "1476-4687", "eissn": None},
+        ]
+        with (
+            patch.object(backend, "_search_exact_match", return_value=rows),
+            patch("aletheia_probe.backends.base.status_logger") as mock_status,
+        ):
+            result = await backend._search_by_name("nature")
+
+        assert result == rows[0]
+        mock_status.warning.assert_called_once()
+        assert (
+            "name 'nature' matches 2 entries" in (mock_status.warning.call_args[0][0])
+        )
+
+    @pytest.mark.asyncio
+    async def test_search_by_issn_single_match_does_not_warn(
+        self, backend: RetractionWatchBackend
+    ) -> None:
+        """A unique match is returned without a warning."""
+        row = {"display_name": "Nature", "issn": "0028-0836", "eissn": None}
+        with (
+            patch.object(backend.journal_cache, "search_journals", return_value=[row]),
+            patch("aletheia_probe.backends.base.status_logger") as mock_status,
+        ):
+            result = await backend._search_by_issn("0028-0836")
+
+        assert result == row
+        mock_status.warning.assert_not_called()
+
 
 class TestRetractionWatchBackendDataSyncCapable:
     """Test cases for RetractionWatchBackend DataSyncCapable protocol implementation."""
