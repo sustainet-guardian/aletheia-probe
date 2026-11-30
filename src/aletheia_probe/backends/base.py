@@ -39,6 +39,33 @@ if TYPE_CHECKING:
 status_logger = get_status_logger()
 
 
+def select_first_match(
+    backend_name: str, source_name: str, lookup: str, results: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """Return the first cache match, warning if the lookup is ambiguous.
+
+    Args:
+        backend_name: Name of the backend doing the lookup (for the log message)
+        source_name: Data source whose rows were searched
+        lookup: Description of what was looked up (for the log message)
+        results: Matching journal rows of that source
+
+    Returns:
+        First matching journal data dict, or None if no match
+    """
+    if len(results) > 1:
+        entries = "; ".join(
+            f"'{row.get('display_name')}' "
+            f"(ISSN {row.get('issn') or '-'}, eISSN {row.get('eissn') or '-'})"
+            for row in results
+        )
+        status_logger.warning(
+            f"{backend_name}: {lookup} matches {len(results)} entries of "
+            f"source '{source_name}', using the first: {entries}"
+        )
+    return results[0] if results else None
+
+
 class Backend(ABC):
     """Abstract base class for all journal assessment backends."""
 
@@ -216,7 +243,9 @@ class CachedBackend(Backend, FallbackStrategyMixin):
             source_name=self.source_name,
             assessment=self.list_type,
         )
-        return self._select_first_match(f"ISSN {issn}", results)
+        return select_first_match(
+            self.get_name(), self.source_name, f"ISSN {issn}", results
+        )
 
     async def _search_by_name(
         self, name: str, exact: bool = True
@@ -234,31 +263,9 @@ class CachedBackend(Backend, FallbackStrategyMixin):
         # The exact parameter is ignored since fuzzy matching would require
         # more complex SQL queries not currently supported by journal_cache
         results = self._search_exact_match(name)
-        return self._select_first_match(f"name '{name}'", results)
-
-    def _select_first_match(
-        self, lookup: str, results: list[dict[str, Any]]
-    ) -> dict[str, Any] | None:
-        """Return the first cache match, warning if the lookup is ambiguous.
-
-        Args:
-            lookup: Description of what was looked up (for the log message)
-            results: Matching journal rows of this backend's source
-
-        Returns:
-            First matching journal data dict, or None if no match
-        """
-        if len(results) > 1:
-            entries = "; ".join(
-                f"'{row.get('display_name')}' "
-                f"(ISSN {row.get('issn') or '-'}, eISSN {row.get('eissn') or '-'})"
-                for row in results
-            )
-            status_logger.warning(
-                f"{self.get_name()}: {lookup} matches {len(results)} entries of "
-                f"source '{self.source_name}', using the first: {entries}"
-            )
-        return results[0] if results else None
+        return select_first_match(
+            self.get_name(), self.source_name, f"name '{name}'", results
+        )
 
     def _calculate_match_confidence(
         self, query_input: QueryInput, raw_data: dict[str, Any]

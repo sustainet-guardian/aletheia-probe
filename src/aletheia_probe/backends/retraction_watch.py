@@ -20,7 +20,7 @@ from ..risk_calculator import calculate_retraction_risk_level
 from ..updater.core import DataSource
 from ..updater.sources.retraction_watch import RetractionWatchSource
 from ..utils.dead_code import code_is_used
-from .base import ApiBackendWithCache, get_backend_registry
+from .base import ApiBackendWithCache, get_backend_registry, select_first_match
 from .fallback_mixin import FallbackStrategyMixin
 from .protocols import DataSyncCapable
 
@@ -413,7 +413,9 @@ class RetractionWatchBackend(
             issn=issn,
             source_name=self.source_name,
         )
-        return results[0] if results else None
+        return select_first_match(
+            self.get_name(), self.source_name, f"ISSN {issn}", results
+        )
 
     async def _search_by_name(
         self, name: str, exact: bool = True
@@ -430,7 +432,9 @@ class RetractionWatchBackend(
         detail_logger.debug(f"RetractionWatch: Searching by name '{name}'")
         # RetractionWatch only supports exact matches
         results = self._search_exact_match(name)
-        return results[0] if results else None
+        return select_first_match(
+            self.get_name(), self.source_name, f"name '{name}'", results
+        )
 
     async def handle_exact_aliases_strategy(
         self, query_input: QueryInput
