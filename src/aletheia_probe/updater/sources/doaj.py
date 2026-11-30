@@ -231,6 +231,9 @@ class DOAJSource(DataSource):
             "issn": issn,
             "eissn": eissn,
             "publisher": publisher,
+            # The cache stores a journal's website from "urls"; the
+            # metadata itself is not persisted.
+            "urls": [journal_url] if journal_url else [],
             "metadata": metadata,
         }
 

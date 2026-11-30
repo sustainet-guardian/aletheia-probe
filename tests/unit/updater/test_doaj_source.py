@@ -66,6 +66,21 @@ async def test_valid_doaj_csv_loaded(source: DOAJSource) -> None:
     assert len(journals) == 1
     assert journals[0]["journal_name"] == "Nature"
     assert journals[0]["issn"] == "0028-0836"
+    # The journal's website is stored in the cache (from "urls").
+    assert journals[0]["urls"] == ["https://nature.com"]
+
+
+@pytest.mark.asyncio
+async def test_row_without_journal_url_has_no_urls(source: DOAJSource) -> None:
+    """A row without a Journal URL yields an empty URL list."""
+    _write_csv(
+        source.data_dir / "doaj_export.csv",
+        content=DOAJ_HEADER_LINE
+        + "Nature,,0028-0836,1476-4687,Springer Nature,Science\n",
+    )
+
+    journals = await source.fetch_data()
+    assert journals[0]["urls"] == []
 
 
 @pytest.mark.asyncio
