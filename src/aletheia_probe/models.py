@@ -260,7 +260,7 @@ class BibtexEntry(BaseModel):
     )
     state: str = Field(
         "assessed",
-        description="Processing state: assessed | no_venue | unsupported_type | preprint | parse_error",
+        description="Processing state: assessed | no_venue | unsupported_type | preprint | no_identifier | parse_error",
     )
     state_reason: str | None = Field(
         None, description="Human-readable reason for non-assessed state"

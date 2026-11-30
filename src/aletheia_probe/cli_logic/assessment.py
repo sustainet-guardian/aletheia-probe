@@ -34,7 +34,11 @@ from .network import _resolve_issn_title
 
 
 async def _async_bibtex_main(
-    bibtex_file: str, verbose: bool, output_format: str, relax_bibtex: bool
+    bibtex_file: str,
+    verbose: bool,
+    output_format: str,
+    relax_bibtex: bool,
+    require_identifier: bool = False,
 ) -> None:
     """Async main function for BibTeX assessment."""
     status_logger = get_status_logger()
@@ -46,7 +50,7 @@ async def _async_bibtex_main(
             status_logger.info(f"Assessing BibTeX file: {file_path}")
 
         result = await BibtexBatchAssessor.assess_bibtex_file(
-            file_path, verbose, relax_bibtex
+            file_path, verbose, relax_bibtex, require_identifier
         )
 
         if output_format == "json":

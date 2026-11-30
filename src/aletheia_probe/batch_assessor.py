@@ -57,7 +57,10 @@ class BibtexBatchAssessor:
 
     @staticmethod
     async def assess_bibtex_file(
-        file_path: Path, verbose: bool = False, relax_bibtex: bool = False
+        file_path: Path,
+        verbose: bool = False,
+        relax_bibtex: bool = False,
+        require_identifier: bool = False,
     ) -> BibtexAssessmentResult:
         """Assess all journals in a BibTeX file.
 
@@ -65,6 +68,8 @@ class BibtexBatchAssessor:
             file_path: Path to the BibTeX file
             verbose: Whether to enable verbose output
             relax_bibtex: If True, enable relaxed BibTeX parsing to handle malformed files
+            require_identifier: If True, entries without DOI and ISSN are not assessed
+                by venue name (state no_identifier)
 
         Returns:
             BibtexAssessmentResult containing aggregated assessment results
@@ -80,7 +85,11 @@ class BibtexBatchAssessor:
         # Parse BibTeX file
         bibtex_entries, skipped_count, preprint_count = (
             BibtexBatchAssessor._parse_bibtex_file(
-                file_path, relax_bibtex, detail_logger, status_logger
+                file_path,
+                relax_bibtex,
+                detail_logger,
+                status_logger,
+                require_identifier,
             )
         )
 
@@ -142,6 +151,7 @@ class BibtexBatchAssessor:
         relax_bibtex: bool,
         detail_logger: logging.Logger,
         status_logger: logging.Logger,
+        require_identifier: bool = False,
     ) -> tuple[list[BibtexEntry], int, int]:
         """Parse BibTeX file and extract entries.
 
@@ -161,7 +171,9 @@ class BibtexBatchAssessor:
 
         try:
             bibtex_entries, skipped_count, preprint_count = (
-                BibtexParser.parse_bibtex_file(file_path, relax_bibtex)
+                BibtexParser.parse_bibtex_file(
+                    file_path, relax_bibtex, require_identifier=require_identifier
+                )
             )
             detail_logger.debug(
                 f"Successfully parsed {len(bibtex_entries)} entries, skipped {skipped_count}, found {preprint_count} preprint entries"

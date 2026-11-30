@@ -455,8 +455,27 @@ class BibtexParser:
             raise ValueError(f"Path is not a file: {file_path}")
 
     @staticmethod
+    def _apply_identifier_rule(entry: BibtexEntry) -> BibtexEntry:
+        """Mark an assessable entry without DOI and ISSN as ``no_identifier``.
+
+        Such an entry is identified only by its venue name, which is not
+        reliable enough for a verdict. Only used when ``require_identifier`` is set.
+        """
+        if entry.state != "assessed" or entry.doi or entry.issn:
+            return entry
+        return entry.model_copy(
+            update={
+                "state": "no_identifier",
+                "state_reason": "No DOI or ISSN; the venue name alone is not assessed",
+            }
+        )
+
+    @staticmethod
     def parse_bibtex_file_all(
-        file_path: Path, relax_parsing: bool = False, max_workers: int = 12
+        file_path: Path,
+        relax_parsing: bool = False,
+        max_workers: int = 12,
+        require_identifier: bool = False,
     ) -> list[BibtexEntry]:
         """Parse a BibTeX file and return ALL entries with state set.
 
@@ -466,12 +485,16 @@ class BibtexParser:
         - ``preprint``       — detected as arXiv/bioRxiv/similar preprint
         - ``no_venue``       — supported type but no venue name found
         - ``unsupported_type`` — entry type not supported (e.g. @book)
+        - ``no_identifier``  — only with require_identifier: venue found, but no DOI or ISSN
         - ``parse_error``    — unexpected error during field extraction
 
         Args:
             file_path: Path to the BibTeX file
             relax_parsing: If True, enable lenient parsing mode
             max_workers: Maximum number of parallel workers (default: 12)
+            require_identifier: If True, an entry without DOI and ISSN gets
+                state ``no_identifier`` and is not assessed by venue name.
+                Default False keeps the previous behaviour.
 
         Returns:
             List of BibtexEntry objects, one per input BibTeX entry
@@ -484,11 +507,19 @@ class BibtexParser:
         """
         BibtexParser._validate_file_path(file_path)
         with BibtexParser._configure_pybtex(relax_parsing):
-            return BibtexParser._parse_with_encoding_fallback(file_path, max_workers)
+            all_entries = BibtexParser._parse_with_encoding_fallback(
+                file_path, max_workers
+            )
+        if require_identifier:
+            all_entries = [BibtexParser._apply_identifier_rule(e) for e in all_entries]
+        return all_entries
 
     @staticmethod
     def parse_bibtex_file(
-        file_path: Path, relax_parsing: bool = False, max_workers: int = 12
+        file_path: Path,
+        relax_parsing: bool = False,
+        max_workers: int = 12,
+        require_identifier: bool = False,
     ) -> tuple[list[BibtexEntry], int, int]:
         """Parse a BibTeX file and extract assessed journal entries.
 
@@ -515,7 +546,7 @@ class BibtexParser:
             PermissionError: If the file cannot be read
         """
         all_entries = BibtexParser.parse_bibtex_file_all(
-            file_path, relax_parsing, max_workers
+            file_path, relax_parsing, max_workers, require_identifier
         )
         assessed = [e for e in all_entries if e.state == "assessed"]
         skipped = sum(1 for e in all_entries if e.state not in ("assessed", "preprint"))

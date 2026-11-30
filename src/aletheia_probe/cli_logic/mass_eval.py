@@ -459,7 +459,7 @@ def _discover_bib_files(input_path: Path) -> list[Path]:
 
 
 def _parse_bibtex_for_executor(
-    file_path: Path, relax_bibtex: bool
+    file_path: Path, relax_bibtex: bool, require_identifier: bool = False
 ) -> list[BibtexEntry]:
     """Top-level wrapper for ProcessPoolExecutor: parse BibTeX and strip raw_entry.
 
@@ -467,7 +467,9 @@ def _parse_bibtex_for_executor(
     pickle it by name.  The raw_entry field holds a pybtex Entry object which
     is not guaranteed to be picklable; it is not used downstream in mass-eval.
     """
-    entries = BibtexParser.parse_bibtex_file_all(file_path, relax_parsing=relax_bibtex)
+    entries = BibtexParser.parse_bibtex_file_all(
+        file_path, relax_parsing=relax_bibtex, require_identifier=require_identifier
+    )
     return [e.model_copy(update={"raw_entry": None}) for e in entries]
 
 
@@ -828,6 +830,7 @@ async def _process_single_file(
     assess_dedupe_cache: AssessDedupeCache | None = None,
     files_lock: asyncio.Lock | None = None,
     executor: ProcessPoolExecutor | None = None,
+    require_identifier: bool = False,
 ) -> None:
     """Process one .bib file with entry-level checkpointing and resume."""
     processed_before = state.processed_entries
@@ -839,9 +842,15 @@ async def _process_single_file(
     async def _parse(relax: bool) -> list[BibtexEntry]:
         if executor is not None:
             return await loop.run_in_executor(
-                executor, _parse_bibtex_for_executor, file_path, relax
+                executor,
+                _parse_bibtex_for_executor,
+                file_path,
+                relax,
+                require_identifier,
             )
-        return BibtexParser.parse_bibtex_file_all(file_path, relax_parsing=relax)
+        return BibtexParser.parse_bibtex_file_all(
+            file_path, relax_parsing=relax, require_identifier=require_identifier
+        )
 
     try:
         entries = await _parse(relax_bibtex)
@@ -1232,6 +1241,7 @@ async def _async_mass_eval_main(
     collect_cache_file: str | None = ".aletheia-probe/mass-eval-collect-cache.keys",
     cache_ttl_hours: int = MASS_EVAL_DEFAULT_CACHE_TTL_HOURS,
     max_parallel_files: int = DEFAULT_MAX_PARALLEL_FILES,
+    require_identifier: bool = False,
 ) -> None:
     """Run massive two-phase BibTeX evaluation workflow with checkpointing.
 
@@ -1242,6 +1252,8 @@ async def _async_mass_eval_main(
         state_file: Checkpoint JSON file path
         resume: Whether to resume from an existing checkpoint
         relax_bibtex: Whether to use relaxed BibTeX parsing
+        require_identifier: Whether entries without DOI and ISSN are excluded from
+            assessment by venue name (state no_identifier)
         retry_forever: Retry indefinitely on transient backend failures
         max_concurrency: Number of concurrent entry workers per file
         checkpoint_interval_seconds: Maximum interval between forced checkpoints
@@ -1342,6 +1354,7 @@ async def _async_mass_eval_main(
                         mode=normalized_mode,
                         retry_forever=retry_forever,
                         relax_bibtex=relax_bibtex,
+                        require_identifier=require_identifier,
                         output_dir=output_root,
                         max_concurrency=max_concurrency,
                         state=state,
