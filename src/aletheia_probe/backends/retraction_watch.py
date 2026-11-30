@@ -16,7 +16,10 @@ from ..fallback_executor import automatic_fallback
 from ..logging_config import get_detail_logger, get_status_logger
 from ..models import BackendResult, BackendStatus, QueryInput
 from ..openalex import get_publication_stats
-from ..risk_calculator import calculate_retraction_risk_level
+from ..risk_calculator import (
+    calculate_retraction_risk_level,
+    retraction_risk_basis,
+)
 from ..updater.core import DataSource
 from ..updater.sources.retraction_watch import RetractionWatchSource
 from ..utils.dead_code import code_is_used
@@ -295,6 +298,9 @@ class RetractionWatchBackend(
             "recent_retractions": recent_retractions,
             "very_recent_retractions": very_recent_retractions,
             "risk_level": risk_level,
+            # "rate": normalized by publication volume; "count": absolute
+            # retraction counts, because the volume is unknown
+            "risk_basis": retraction_risk_basis(total_publications),
             "first_retraction_date": first_retraction_date,
             "last_retraction_date": last_retraction_date,
             "retraction_types": retraction_types,

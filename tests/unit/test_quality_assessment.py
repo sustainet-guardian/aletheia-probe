@@ -91,6 +91,7 @@ class TestQualityAssessmentProcessor:
         assert "25 total retractions" in reasoning[0]
         assert "5 recent" in reasoning[0]
         assert "%" not in reasoning[0]  # No rate without publication data
+        assert "by count; publication volume unknown" in reasoning[0]
 
     def test_extract_quality_data_with_moderate_risk(
         self, processor: QualityAssessmentProcessor

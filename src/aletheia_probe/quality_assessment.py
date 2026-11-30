@@ -69,6 +69,7 @@ class QualityAssessmentProcessor:
                 reasoning.append(
                     f"⚠️ {risk_level.upper()} retraction risk: "
                     f"{total_retractions} total retractions ({recent_retractions} recent)"
+                    f" (by count; publication volume unknown)"
                 )
         elif risk_level == "moderate":
             if has_publication_data and retraction_rate is not None:
@@ -81,6 +82,7 @@ class QualityAssessmentProcessor:
                 reasoning.append(
                     f"⚠️ Moderate retraction risk: "
                     f"{total_retractions} total retractions ({recent_retractions} recent)"
+                    f" (by count; publication volume unknown)"
                 )
         elif total_retractions > 0:
             if has_publication_data and retraction_rate is not None:

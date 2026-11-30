@@ -38,6 +38,11 @@ class RetractionThresholds:
     recent_count_moderate: int = 3
     recent_count_low: int = 2
 
+    # Minimum number of recent publications for the recent rate to count.
+    # Below it a single retraction already gives a very high recent rate
+    # (1 of 1 recent publications = 100%), so only the overall rate applies.
+    min_recent_publications: int = 10
+
 
 # Instance for use throughout the application
 RETRACTION_THRESHOLDS = RetractionThresholds()
@@ -99,7 +104,12 @@ def calculate_retraction_risk_level(
     """Calculate retraction risk level and classification.
 
     Uses rate-based thresholds when publication data is available,
-    falls back to absolute count thresholds otherwise.
+    falls back to absolute count thresholds otherwise. The recent rate only
+    counts with at least ``min_recent_publications`` recent publications;
+    below that, only the overall rate applies.
+
+    The count-based fallback cannot tell a small venue from a large one whose
+    publication volume is unknown; see ``retraction_risk_basis()``.
 
     Research shows average retraction rate: ~0.02-0.04%
     Rate-based thresholds are more accurate for journals with different publication volumes.
@@ -129,7 +139,10 @@ def calculate_retraction_risk_level(
     if total_publications and total_publications > 0:
         overall_rate = (total_retractions / total_publications) * 100
         recent_rate = 0.0
-        if recent_publications and recent_publications > 0:
+        if (
+            recent_publications
+            and recent_publications >= RETRACTION_THRESHOLDS.min_recent_publications
+        ):
             recent_rate = (recent_retractions / recent_publications) * 100
 
         for level, rate_threshold, recent_threshold in _RATE_THRESHOLDS:
@@ -145,3 +158,16 @@ def calculate_retraction_risk_level(
         ):
             return level
     return RiskLevel.NOTE
+
+
+def retraction_risk_basis(total_publications: int | None) -> str:
+    """Return what calculate_retraction_risk_level() based its level on.
+
+    Args:
+        total_publications: Total number of articles published (optional)
+
+    Returns:
+        ``"rate"`` if the publication volume is known and the level is
+        normalized by it, ``"count"`` if absolute retraction counts were used.
+    """
+    return "rate" if total_publications and total_publications > 0 else "count"
