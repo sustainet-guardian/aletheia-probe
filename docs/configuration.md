@@ -477,33 +477,46 @@ cache:
 
 ## Environment Variables
 
-Configuration can also be set via environment variables:
+Every scalar setting of the configuration can be overridden with an
+environment variable named `ALETHEIA_PROBE_<SECTION>_<FIELD>`, or
+`ALETHEIA_PROBE_BACKENDS_<BACKEND>_<FIELD>` for a backend setting. Names are
+written in upper case with the underscores they have in the configuration;
+environment variables take precedence over the configuration file:
 
 ```bash
-# Override configuration file location
-export JOURNAL_ASSESS_CONFIG="/path/to/config.yaml"
+# Section settings
+export ALETHEIA_PROBE_OUTPUT_VERBOSE="true"
+export ALETHEIA_PROBE_CACHE_UPDATE_THRESHOLD_DAYS="14"
+export ALETHEIA_PROBE_HEURISTICS_CONFIDENCE_THRESHOLD="0.8"
+export ALETHEIA_PROBE_DATA_SOURCE_URLS_DBLP_XML_DUMP_URL="https://example.org/dblp.xml.gz"
 
-# Override specific settings
-export JOURNAL_ASSESS_FORMAT="json"
-export JOURNAL_ASSESS_VERBOSE="true"
-export JOURNAL_ASSESS_TIMEOUT="30"
+# Backend settings (enabled, weight, timeout, rate_limit, email)
+export ALETHEIA_PROBE_BACKENDS_DOAJ_ENABLED="false"
+export ALETHEIA_PROBE_BACKENDS_BEALLS_WEIGHT="0.5"
+export ALETHEIA_PROBE_BACKENDS_CROSSREF_ANALYZER_EMAIL="you@example.org"
+```
 
-# Backend-specific settings
-export JOURNAL_ASSESS_DOAJ_ENABLED="true"
-export JOURNAL_ASSESS_DOAJ_WEIGHT="1.0"
-export JOURNAL_ASSESS_BEALLS_ENABLED="false"
+A variable with the `ALETHEIA_PROBE_` prefix that matches no setting (for
+example a misspelled field name) is reported as an error instead of being
+ignored. Settings that hold a mapping, such as a backend's `config` or
+`data_source_processing.scopus_column_mappings`, can only be set in the
+configuration file.
 
+The following variables select optional local data platforms and are read
+directly, not through the configuration:
+
+```bash
 # Optional local snapshot modes (no core dependency changes required)
 export OPENALEX_MODE="remote"          # or "local"
 export OPENALEX_API_KEY="your_openalex_api_key"  # Optional remote API auth
 export OPENCITATIONS_MODE="remote"     # or "local"
+export CROSSREF_MODE="remote"          # or "local"
+export DOAJ_MODE="remote"              # or "local"
 
 # OpenCitations local adapter settings (only when OPENCITATIONS_MODE=local)
 export OPENCITATIONS_LOCAL_DB_DSN="host=localhost port=5432 dbname=opencitations user=opencitations password=..."
 export OPENCITATIONS_LOCAL_SNAPSHOT_DATE="2026-03-03"  # optional
 ```
-
-Environment variables use the format: `JOURNAL_ASSESS_[SECTION_][SUBSECTION_]KEY`
 
 ## Examples
 
