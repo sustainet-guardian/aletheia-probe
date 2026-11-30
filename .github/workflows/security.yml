@@ -30,7 +30,7 @@ jobs:
     # of the scanned environment.
     - name: Run safety check
       run: |
-        scripts/scan-dependencies.sh --json --output safety-report.json
+        scripts/scan-dependencies.sh --save-json safety-report.json
       continue-on-error: true
 
     - name: Run bandit security linter
