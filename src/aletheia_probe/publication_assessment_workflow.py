@@ -170,20 +170,6 @@ def _acronym_lookup_for_type(
     )
 
 
-def persist_candidate_mappings(
-    candidates: list[tuple[str, QueryInput]], acronym_cache: AcronymCache
-) -> None:
-    """Store all extracted acronym mappings from candidate query inputs."""
-    for _, query_input in candidates:
-        for acronym, full_name in query_input.extracted_acronym_mappings.items():
-            acronym_cache.store_acronym_mapping(
-                acronym,
-                full_name,
-                query_input.venue_type.value,
-                source="user_input",
-            )
-
-
 async def build_publication_candidates(
     publication_name: str,
     requested_venue_type: VenueType,

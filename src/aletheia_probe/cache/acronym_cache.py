@@ -12,12 +12,10 @@ pipeline; this module only stores and retrieves them.
 """
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
 from ..logging_config import get_detail_logger, get_status_logger
-from ..normalizer import are_conference_names_equivalent, input_normalizer
 from .base import CacheBase
 
 
@@ -366,82 +364,6 @@ class AcronymCache(CacheBase):
             data = json.load(f)
         entries = data.get("acronyms", [])
         return self.import_acronyms(entries, source_file=json_path.name)
-
-    # ------------------------------------------------------------------ write (runtime)
-
-    def _normalize_venue_name(self, full_name: str) -> str:
-        """Normalize venue name to generic series form (strips years, ordinals).
-
-        Args:
-            full_name: The full venue name (may include year/edition)
-
-        Returns:
-            Normalized venue name
-        """
-        series_name = input_normalizer.extract_conference_series(full_name.lower())
-        if series_name:
-            return re.sub(r"\s+", " ", series_name).strip()
-        return re.sub(r"\s+", " ", full_name.lower()).strip()
-
-    def store_acronym_mapping(
-        self,
-        acronym: str,
-        full_name: str,
-        entity_type: str,
-        source: str = "unknown",
-    ) -> None:
-        """Store a single acronym→canonical mapping discovered at runtime.
-
-        Normalizes the name (strips years/ordinals). Warns when a non-equivalent
-        conflicting name overwrites an existing entry.  No variants or ISSNs are
-        stored — those come from the pre-compiled pipeline import.
-
-        Used by dispatcher and OpenAlex backend when a new mapping is observed
-        during assessment.
-
-        Args:
-            acronym: The acronym (e.g., 'ICML')
-            full_name: The full venue name (used as canonical)
-            entity_type: VenueType value
-            source: Source of the mapping (for provenance logging)
-        """
-        acronym = acronym.strip()
-        canonical = self._normalize_venue_name(full_name)
-
-        detail_logger.debug(
-            f"Storing runtime mapping: '{acronym}' -> '{canonical}' "
-            f"(entity_type: {entity_type}, source: {source})"
-        )
-
-        with self.get_connection_with_row_factory() as conn:
-            cursor = conn.cursor()
-
-            # Check for conflicting existing entry
-            cursor.execute(
-                "SELECT canonical FROM venue_acronyms "
-                "WHERE acronym = ? COLLATE NOCASE AND entity_type = ?",
-                (acronym, entity_type),
-            )
-            existing = cursor.fetchone()
-            if existing and existing["canonical"] != canonical:
-                if not are_conference_names_equivalent(
-                    existing["canonical"], canonical
-                ):
-                    status_logger.warning(
-                        f"Acronym '{acronym}' ({entity_type}) already maps to "
-                        f"'{existing['canonical']}', keeping original (ignoring '{canonical}')"
-                    )
-
-            cursor.execute(
-                """
-                INSERT INTO venue_acronyms
-                    (acronym, entity_type, canonical, confidence_score, source_file)
-                VALUES (?, ?, ?, 0.0, ?)
-                ON CONFLICT(acronym, entity_type) DO NOTHING
-                """,
-                (acronym, entity_type, canonical, source),
-            )
-            conn.commit()
 
     # ------------------------------------------------------------------ stats / maintenance
 

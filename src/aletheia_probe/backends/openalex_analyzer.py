@@ -4,14 +4,12 @@
 from datetime import datetime
 from typing import Any
 
-from ..cache import AcronymCache
 from ..constants import CONFIDENCE_THRESHOLD_LOW
 from ..enums import AssessmentType, EvidenceType
 from ..fallback_chain import FallbackStrategy, QueryFallbackChain
 from ..fallback_executor import automatic_fallback
 from ..logging_config import get_detail_logger
 from ..models import BackendResult, BackendStatus, QueryInput
-from ..normalizer import InputNormalizer
 from ..openalex import OpenAlexClient, create_openalex_client
 from ..utils.dead_code import code_is_used
 from ..validation import validate_email
@@ -254,9 +252,6 @@ class OpenAlexAnalyzerBackend(ApiBackendWithCache, FallbackStrategyMixin):
         Returns:
             BackendResult with FOUND status and analysis
         """
-        # Store acronym mapping if display_name contains acronym in parentheses
-        self._store_acronym_from_openalex(openalex_data, query_input)
-
         # Route to appropriate assessment based on publication type
         source_type = (openalex_data.get("source_type") or "").lower()
         display_name = (openalex_data.get("display_name") or "").lower()
@@ -343,42 +338,6 @@ class OpenAlexAnalyzerBackend(ApiBackendWithCache, FallbackStrategyMixin):
             response_time=response_time,
             fallback_chain=chain or QueryFallbackChain([]),
         )
-
-    def _store_acronym_from_openalex(
-        self, openalex_data: dict[str, Any], query_input: QueryInput
-    ) -> None:
-        """Extract and store acronym mapping from OpenAlex display_name.
-
-        OpenAlex sometimes includes acronyms in parentheses in the display_name field.
-        For example: "International Conference on Machine Learning (ICML)"
-
-        Args:
-            openalex_data: Raw data from OpenAlex API
-            query_input: Query input containing venue type information
-        """
-        display_name = openalex_data.get("display_name")
-        if not display_name:
-            return
-
-        # Use the normalizer's acronym extraction logic
-        normalizer = InputNormalizer()
-        acronyms = normalizer._extract_acronyms(display_name)
-
-        if acronyms:
-            # Extract acronym mappings
-            mappings = normalizer._extract_acronym_mappings_from_text(
-                display_name, acronyms
-            )
-
-            # Store original venue type value - filtering can be done during reading
-            entity_type = query_input.venue_type.value
-
-            # Store each mapping in the cache
-            acronym_cache = AcronymCache()
-            for acronym, full_name in mappings.items():
-                acronym_cache.store_acronym_mapping(
-                    acronym, full_name, entity_type, source="openalex_response"
-                )
 
     def _analyze_journal_patterns(
         self, openalex_data: dict[str, Any]

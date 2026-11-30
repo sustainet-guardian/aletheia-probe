@@ -23,9 +23,6 @@ from ..publication_assessment_workflow import (
     finalize_publication_result as workflow_finalize_publication_result,
 )
 from ..publication_assessment_workflow import (
-    persist_candidate_mappings as workflow_persist_candidate_mappings,
-)
-from ..publication_assessment_workflow import (
     resolve_candidate_selection as workflow_resolve_candidate_selection,
 )
 from ..validation import validate_issn
@@ -101,8 +98,6 @@ async def _async_assess_publication(
             resolve_issn_title=_resolve_issn_title,
         )
         candidates = candidate_build_result.candidates
-
-        workflow_persist_candidate_mappings(candidates, acronym_cache)
 
         if verbose:
             status_logger.info(f"Publication type: {publication_type}")
