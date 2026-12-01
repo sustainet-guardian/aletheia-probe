@@ -3,6 +3,7 @@
 
     ap-acronym extract dblp dblp.xml.gz -o dblp.jsonl
     ap-acronym extract openalex openalex-sources/ -o openalex.jsonl
+    ap-acronym extract acl acl-anthology/ -o acl.jsonl
     ap-acronym build dblp.jsonl openalex.jsonl --license CC0-1.0 -o dataset.json
     ap-acronym report dataset.json --acronym CCS --acronym ICML
 
@@ -22,10 +23,11 @@ from pathlib import Path
 from .build import build_dataset
 from .evidence import Evidence, read_evidence, write_evidence
 from .report import render_report
-from .sources import dblp, openalex
+from .sources import acl, dblp, openalex
 
 
 EXTRACTORS: dict[str, Callable[[Path], Iterator[Evidence]]] = {
+    "acl": acl.extract,
     "dblp": dblp.extract,
     "openalex": openalex.extract,
 }
@@ -42,7 +44,10 @@ def _parser() -> argparse.ArgumentParser:
     extract.add_argument(
         "input",
         type=Path,
-        help="dblp: dblp.xml.gz; openalex: directory of the sources snapshot",
+        help=(
+            "dblp: dblp.xml.gz; openalex: directory of the sources snapshot; "
+            "acl: directory with anthology.bib.gz and venues.json"
+        ),
     )
     extract.add_argument("-o", "--output", type=Path, required=True)
 
