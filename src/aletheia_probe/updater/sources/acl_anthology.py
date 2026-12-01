@@ -163,15 +163,9 @@ class AclAnthologySource(DataSource):
 
         entries = []
         for name, url in names.items():
-            # The BibTeX parser drops a leading "Proceedings of (the)" from
-            # booktitles, a venue name given on the command line keeps it;
-            # store both forms so either input matches the volume.
-            for variant in dict.fromkeys(
-                [name, BibtexParser._normalize_conference_name(name)]
-            ):
-                entry = self._build_entry(variant, url, "volume")
-                if entry is not None:
-                    entries.append(entry)
+            entry = self._build_entry(name, url, "volume")
+            if entry is not None:
+                entries.append(entry)
         detail_logger.info(
             f"{self.get_name()}: {len(entries)} venue names from the BibTeX export"
         )

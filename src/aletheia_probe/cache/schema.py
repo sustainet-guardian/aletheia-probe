@@ -9,8 +9,8 @@ from .connection_utils import get_configured_connection
 
 
 # Schema version constants
-SCHEMA_VERSION = 4  # Current schema version
-MIN_COMPATIBLE_VERSION = 4  # Minimum version this code can work with
+SCHEMA_VERSION = 5  # Current schema version
+MIN_COMPATIBLE_VERSION = 5  # Minimum version this code can work with
 
 
 class SchemaVersionError(Exception):
@@ -187,6 +187,9 @@ def init_database(db_path: Path) -> None:
                 normalized_name TEXT NOT NULL,
                 source_id INTEGER NOT NULL,
                 display_name TEXT NOT NULL,
+                -- Edition-independent lookup key of display_name
+                -- (normalizer.venue_key); empty for a bare acronym
+                venue_key TEXT,
                 issn TEXT,
                 eissn TEXT,
                 publisher TEXT,
@@ -408,6 +411,7 @@ def init_database(db_path: Path) -> None:
             CREATE INDEX IF NOT EXISTS idx_journals_display_name ON journals(display_name);
             CREATE INDEX IF NOT EXISTS idx_journals_normalized_name_lower ON journals(LOWER(normalized_name));
             CREATE INDEX IF NOT EXISTS idx_journals_display_name_lower ON journals(LOWER(display_name));
+            CREATE INDEX IF NOT EXISTS idx_journals_venue_key ON journals(venue_key);
             CREATE INDEX IF NOT EXISTS idx_journals_issn ON journals(issn);
             CREATE INDEX IF NOT EXISTS idx_journals_eissn ON journals(eissn);
             CREATE INDEX IF NOT EXISTS idx_journals_source_id ON journals(source_id);
@@ -433,5 +437,5 @@ def init_database(db_path: Path) -> None:
         set_schema_version(
             db_path,
             SCHEMA_VERSION,
-            "Schema v4: per-source journal rows keyed by (normalized_name, source_id)",
+            "Schema v5: edition-independent venue_key column on journals",
         )

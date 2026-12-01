@@ -11,6 +11,7 @@ from pybtex.scanner import PybtexSyntaxError
 
 from aletheia_probe.bibtex_parser import BibtexParser
 from aletheia_probe.models import BibtexEntry, VenueType
+from aletheia_probe.normalizer import venue_key
 
 
 class TestBibtexParser:
@@ -777,28 +778,21 @@ class TestBibtexParser:
 
         assert len(entries) == 4
 
-        # Both CVPR entries should normalize to the same form (without "Proceedings of the")
-        cvpr_proceedings = [e for e in entries if e.key == "cvpr_proceedings"][0]
-        cvpr_short = [e for e in entries if e.key == "cvpr_short"][0]
+        # Names are kept as written; both forms share one venue key, which the
+        # backends use for edition-independent matching (same as CLI input).
+        by_key = {e.key: e.journal_name for e in entries}
         assert (
-            cvpr_proceedings.journal_name
-            == "IEEE Conference on Computer Vision and Pattern Recognition"
+            by_key["cvpr_proceedings"]
+            == "Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition"
         )
         assert (
-            cvpr_short.journal_name
-            == "IEEE Conference on Computer Vision and Pattern Recognition"
-        )
-
-        # Both NeurIPS entries should normalize to the same form (without "Proceedings of")
-        neurips_proceedings = [e for e in entries if e.key == "neurips_proceedings"][0]
-        neurips_normal = [e for e in entries if e.key == "neurips_normal"][0]
-        assert (
-            neurips_proceedings.journal_name
-            == "Advances in Neural Information Processing Systems"
+            venue_key(by_key["cvpr_proceedings"]).key
+            == venue_key(by_key["cvpr_short"]).key
         )
         assert (
-            neurips_normal.journal_name
-            == "Advances in Neural Information Processing Systems"
+            venue_key(by_key["neurips_proceedings"]).key
+            == venue_key(by_key["neurips_normal"]).key
+            == "advances in neural information processing systems"
         )
 
     def test_arxiv_entries_are_skipped(self, tmp_path):

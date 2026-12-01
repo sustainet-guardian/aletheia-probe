@@ -175,14 +175,9 @@ class CryptobibSource(DataSource):
 
         entries = []
         for name, label in names.items():
-            # The BibTeX parser drops a leading "Proceedings of (the)" from
-            # booktitles, a name given on the command line keeps it.
-            for variant in dict.fromkeys(
-                [name, BibtexParser._normalize_conference_name(name)]
-            ):
-                entry = self._build_entry(variant, label)
-                if entry is not None:
-                    entries.append(entry)
+            entry = self._build_entry(name, label)
+            if entry is not None:
+                entries.append(entry)
 
         unique_entries = deduplicate_journals(entries)
         status_logger.info(

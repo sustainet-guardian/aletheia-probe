@@ -10,6 +10,7 @@ class MatchQuality(Enum):
     EXACT_ISSN = auto()
     EXACT_NAME = auto()
     EXACT_ALIAS = auto()
+    VENUE_KEY = auto()
     SUBSTRING_MATCH = auto()
     WORD_SIMILARITY = auto()
     FUZZY_MATCH = auto()
@@ -32,6 +33,8 @@ def calculate_base_confidence(match_quality: MatchQuality) -> float:
             return 0.95
         case MatchQuality.EXACT_ALIAS:
             return 0.90
+        case MatchQuality.VENUE_KEY:
+            return 0.85
         case MatchQuality.SUBSTRING_MATCH:
             return 0.70
         case MatchQuality.WORD_SIMILARITY:

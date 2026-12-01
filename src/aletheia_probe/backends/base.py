@@ -26,6 +26,7 @@ from ..fallback_chain import FallbackStrategy, QueryFallbackChain
 from ..fallback_executor import automatic_fallback
 from ..logging_config import get_status_logger
 from ..models import AssessmentResult, BackendResult, BackendStatus, QueryInput
+from ..normalizer import venue_key
 from ..utils.dead_code import code_is_used
 from .fallback_mixin import FallbackStrategyMixin
 
@@ -173,6 +174,7 @@ class CachedBackend(Backend, FallbackStrategyMixin):
             FallbackStrategy.ISSN,
             FallbackStrategy.NORMALIZED_NAME,
             FallbackStrategy.ALIASES,
+            FallbackStrategy.VENUE_KEY,
         ]
     )
     async def query(self, query_input: QueryInput) -> BackendResult:
@@ -182,6 +184,7 @@ class CachedBackend(Backend, FallbackStrategyMixin):
         1. ISSN - most reliable identifier
         2. NORMALIZED_NAME - exact name matching
         3. ALIASES - try all available aliases
+        4. VENUE_KEY - edition-independent key of the input (lower confidence)
 
         The @automatic_fallback decorator handles all execution logic and
         calls the appropriate strategy handler methods automatically.
@@ -220,6 +223,11 @@ class CachedBackend(Backend, FallbackStrategyMixin):
             if query_name == match_name or query_name == original_name:
                 return calculate_base_confidence(MatchQuality.EXACT_NAME)
 
+        # Edition-independent key match ("Proceedings of the 2023 X" vs "X")
+        query_key = venue_key(self._original_text(query_input)).key
+        if query_key and match.get("venue_key") == query_key:
+            return calculate_base_confidence(MatchQuality.VENUE_KEY)
+
         # If we get here, it means we have a match but it's not exact
         # This shouldn't happen with our new exact matching, so low confidence
         return CONFIDENCE_THRESHOLD_LOW
@@ -245,6 +253,22 @@ class CachedBackend(Backend, FallbackStrategyMixin):
         )
         return select_first_match(
             self.get_name(), self.source_name, f"ISSN {issn}", results
+        )
+
+    async def _search_by_venue_key(self, key: str) -> dict[str, Any] | None:
+        """Search by edition-independent venue key.
+
+        Args:
+            key: Lookup key as returned by ``normalizer.venue_key``
+
+        Returns:
+            First matching journal data dict, or None if no match
+        """
+        results = self.journal_cache.search_journals_by_venue_key(
+            key=key, source_name=self.source_name, assessment=self.list_type
+        )
+        return select_first_match(
+            self.get_name(), self.source_name, f"venue key '{key}'", results
         )
 
     async def _search_by_name(

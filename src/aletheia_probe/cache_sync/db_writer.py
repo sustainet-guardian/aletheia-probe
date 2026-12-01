@@ -12,10 +12,11 @@ from ..cache.connection_utils import get_configured_connection
 from ..data_models import JournalDataDict
 from ..enums import NameType, UpdateStatus, UpdateType
 from ..logging_config import get_detail_logger, get_status_logger
+from ..normalizer import venue_key
 
 
-# (normalized_name, source_id, display_name, issn, eissn, publisher)
-JournalUpsertRow = tuple[str, int, str, str | None, str | None, str | None]
+# (normalized_name, source_id, display_name, venue_key, issn, eissn, publisher)
+JournalUpsertRow = tuple[str, int, str, str, str | None, str | None, str | None]
 
 # Tables whose rows belong to one journal row. The schema declares
 # ON DELETE CASCADE, but SQLite only enforces it with PRAGMA foreign_keys,
@@ -238,6 +239,7 @@ class AsyncDBWriter:
                     normalized_name,
                     source_id,
                     journal["journal_name"],
+                    venue_key(journal["journal_name"]).key,
                     journal.get("issn"),
                     journal.get("eissn"),
                     journal.get("publisher"),
@@ -269,10 +271,12 @@ class AsyncDBWriter:
         if journal_upserts:
             cursor.executemany(
                 """INSERT INTO journals
-                       (normalized_name, source_id, display_name, issn, eissn, publisher)
-                   VALUES (?, ?, ?, ?, ?, ?)
+                       (normalized_name, source_id, display_name, venue_key,
+                        issn, eissn, publisher)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(normalized_name, source_id) DO UPDATE SET
                        display_name = excluded.display_name,
+                       venue_key = excluded.venue_key,
                        issn = excluded.issn,
                        eissn = excluded.eissn,
                        publisher = excluded.publisher""",
