@@ -80,7 +80,9 @@ python scripts/venue_resolution_benchmark.py compare results-before.jsonl result
 - Judgements: `correct`/`wrong` by ISSN; `plausible`/`doubtful` by name for
   proceedings without ISSN (word overlap with the proceedings title or event
   name, or the event acronym); `not_found`; `no_reference` (DOI unknown to
-  Crossref).
+  Crossref). A match with other ISSNs than the DOI but the same `venue_key`
+  as the DOI's journal title is `plausible`, not `wrong` (the journal
+  changed its ISSN, e.g. Physical Review B in 2016).
 
 ## Notes
 
