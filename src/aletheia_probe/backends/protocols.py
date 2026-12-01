@@ -226,6 +226,20 @@ class FallbackStrategyHandler(Protocol):
         ...
 
     @code_is_used
+    async def handle_venue_key_strategy(
+        self, query_input: "QueryInput"
+    ) -> "Any | None":
+        """Handle edition-independent venue key search strategy.
+
+        Args:
+            query_input: Query input with the original venue text
+
+        Returns:
+            Raw result data if found, None if no match
+        """
+        ...
+
+    @code_is_used
     async def handle_acronyms_strategy(self, query_input: "QueryInput") -> "Any | None":
         """Handle acronyms-based search strategy.
 

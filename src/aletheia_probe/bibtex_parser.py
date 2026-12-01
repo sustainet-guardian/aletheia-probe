@@ -686,8 +686,10 @@ class BibtexParser:
     def _extract_conference_name(entry: Entry) -> str | None:
         """Extract conference name from a BibTeX @inproceedings entry.
 
-        Prioritizes series name (normalized) over full booktitle.
-        Normalizes conference names to improve matching across variations.
+        Prioritizes series name over full booktitle. The name is returned as
+        written; edition-independent matching ("Proceedings of the 2023 X"
+        vs "X") is done by the backends via ``normalizer.venue_key``, the
+        same way for BibTeX and command line input.
 
         Args:
             entry: BibTeX entry
@@ -701,54 +703,23 @@ class BibtexParser:
             # Remove common artifacts (quotes, extra spaces)
             series = series.strip("'\"").strip()
             if series:
-                normalized = BibtexParser._normalize_conference_name(series)
-                if normalized:
-                    return normalized
+                return series
 
         # Priority 2: Try to extract from booktitle
         booktitle = BibtexParser._get_field_safely(entry, "booktitle")
         if booktitle:
-            normalized = BibtexParser._normalize_conference_name(booktitle)
-            if normalized:
-                return normalized
+            booktitle = re.sub(r"\s+", " ", booktitle).strip()
+            if booktitle:
+                return booktitle
 
         # Priority 3: Fallback to organization
         organization = BibtexParser._get_field_safely(entry, "organization")
         if organization:
-            normalized = BibtexParser._normalize_conference_name(organization)
-            if normalized:
-                return normalized
+            organization = re.sub(r"\s+", " ", organization).strip()
+            if organization:
+                return organization
 
         return None
-
-    @staticmethod
-    def _normalize_conference_name(name: str) -> str:
-        """Normalize conference names to improve matching across variations.
-
-        Removes common prefixes like "Proceedings of" and "Proceedings of the"
-        to reduce variation between different citation styles.
-
-        Args:
-            name: Raw conference name
-
-        Returns:
-            Normalized conference name
-
-        Examples:
-            "Proceedings of the IEEE conference on computer vision" ->
-            "IEEE conference on computer vision"
-            "Proceedings of Semantic Web" -> "Semantic Web"
-        """
-        # Remove "Proceedings of the" prefix (case-insensitive)
-        name = re.sub(r"^proceedings\s+of\s+the\s+", "", name, flags=re.IGNORECASE)
-
-        # Remove "Proceedings of" prefix (case-insensitive)
-        name = re.sub(r"^proceedings\s+of\s+", "", name, flags=re.IGNORECASE)
-
-        # Clean up any extra whitespace
-        name = re.sub(r"\s+", " ", name).strip()
-
-        return name
 
     @staticmethod
     def _extract_authors_safely(entry: Entry) -> str | None:

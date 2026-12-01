@@ -4,6 +4,7 @@
 import asyncio
 import hashlib
 import inspect
+import re
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
@@ -24,8 +25,9 @@ from ..constants import CONFIDENCE_THRESHOLD_LOW
 from ..enums import AssessmentType, EvidenceType
 from ..fallback_chain import FallbackStrategy, QueryFallbackChain
 from ..fallback_executor import automatic_fallback
-from ..logging_config import get_status_logger
+from ..logging_config import get_detail_logger, get_status_logger
 from ..models import AssessmentResult, BackendResult, BackendStatus, QueryInput
+from ..normalizer import venue_key
 from ..utils.dead_code import code_is_used
 from .fallback_mixin import FallbackStrategyMixin
 
@@ -37,6 +39,7 @@ if TYPE_CHECKING:
 
 
 status_logger = get_status_logger()
+detail_logger = get_detail_logger()
 
 
 def select_first_match(
@@ -64,6 +67,44 @@ def select_first_match(
             f"source '{source_name}', using the first: {entries}"
         )
     return results[0] if results else None
+
+
+_EDITION_FILLER_WORDS = {"proceedings", "proc", "of", "the", "in"}
+
+
+def _edition_words(name: str) -> set[str]:
+    """Words of a venue name that tell its editions apart (years, ordinals)."""
+    words = re.findall(r"[a-z0-9]+", name.lower())
+    return {word for word in words if word not in _EDITION_FILLER_WORDS}
+
+
+def closest_edition(name: str, results: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return the result whose display name is closest to ``name``.
+
+    Word overlap of the names outside brackets decides first (edition
+    number, year), the full names including brackets (volume, track) break
+    ties. Remaining ties keep the cache order, so the choice is
+    deterministic.
+    """
+
+    def overlap(left: set[str], right: set[str]) -> float:
+        union = left | right
+        return len(left & right) / len(union) if union else 0.0
+
+    def outside_brackets(text: str) -> str:
+        return re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", text)
+
+    query_main = _edition_words(outside_brackets(name))
+    query_full = _edition_words(name)
+
+    def score(row: dict[str, Any]) -> tuple[float, float]:
+        display = str(row.get("display_name") or "")
+        return (
+            overlap(query_main, _edition_words(outside_brackets(display))),
+            overlap(query_full, _edition_words(display)),
+        )
+
+    return max(results, key=score)
 
 
 class Backend(ABC):
@@ -172,6 +213,7 @@ class CachedBackend(Backend, FallbackStrategyMixin):
         [
             FallbackStrategy.ISSN,
             FallbackStrategy.NORMALIZED_NAME,
+            FallbackStrategy.VENUE_KEY,
             FallbackStrategy.ALIASES,
         ]
     )
@@ -181,7 +223,10 @@ class CachedBackend(Backend, FallbackStrategyMixin):
         Strategies executed in order:
         1. ISSN - most reliable identifier
         2. NORMALIZED_NAME - exact name matching
-        3. ALIASES - try all available aliases
+        3. VENUE_KEY - edition-independent key of the input, closest edition
+           (before the aliases: the series-name alias would otherwise match
+           the series entry instead of the cited edition)
+        4. ALIASES - try all available aliases
 
         The @automatic_fallback decorator handles all execution logic and
         calls the appropriate strategy handler methods automatically.
@@ -220,6 +265,11 @@ class CachedBackend(Backend, FallbackStrategyMixin):
             if query_name == match_name or query_name == original_name:
                 return calculate_base_confidence(MatchQuality.EXACT_NAME)
 
+        # Edition-independent key match ("Proceedings of the 2023 X" vs "X")
+        query_key = venue_key(self._original_text(query_input)).key
+        if query_key and match.get("venue_key") == query_key:
+            return calculate_base_confidence(MatchQuality.VENUE_KEY)
+
         # If we get here, it means we have a match but it's not exact
         # This shouldn't happen with our new exact matching, so low confidence
         return CONFIDENCE_THRESHOLD_LOW
@@ -246,6 +296,35 @@ class CachedBackend(Backend, FallbackStrategyMixin):
         return select_first_match(
             self.get_name(), self.source_name, f"ISSN {issn}", results
         )
+
+    async def _search_by_venue_key(self, key: str, name: str) -> dict[str, Any] | None:
+        """Search by edition-independent venue key.
+
+        A key usually matches every edition of a venue series. The entry
+        closest to the input name is used, so "10th Workshop X (X-2016)"
+        still finds that edition when the source stores it as
+        "Proceedings of the 10th Workshop X (X-2016)".
+
+        Args:
+            key: Lookup key as returned by ``normalizer.venue_key``
+            name: The input name the key was computed from
+
+        Returns:
+            Closest matching journal data dict, or None if no match
+        """
+        results = self.journal_cache.search_journals_by_venue_key(
+            key=key, source_name=self.source_name, assessment=self.list_type
+        )
+        if not results:
+            return None
+        best = closest_edition(name, results)
+        if len(results) > 1:
+            detail_logger.debug(
+                f"{self.get_name()}: venue key '{key}' matches {len(results)} "
+                f"entries, using the closest to '{name}': "
+                f"'{best.get('display_name')}'"
+            )
+        return best
 
     async def _search_by_name(
         self, name: str, exact: bool = True

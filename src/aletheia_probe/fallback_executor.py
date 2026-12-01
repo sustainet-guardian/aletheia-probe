@@ -216,6 +216,7 @@ class FallbackStrategyExecutor:
             FallbackStrategy.RAW_INPUT: "handle_raw_input_strategy",
             FallbackStrategy.ALIASES: "handle_aliases_strategy",
             FallbackStrategy.EXACT_ALIASES: "handle_exact_aliases_strategy",
+            FallbackStrategy.VENUE_KEY: "handle_venue_key_strategy",
             FallbackStrategy.ACRONYMS: "handle_acronyms_strategy",
             FallbackStrategy.SUBSTRING_MATCH: "handle_substring_match_strategy",
             FallbackStrategy.WORD_SIMILARITY: "handle_word_similarity_strategy",

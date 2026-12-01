@@ -109,9 +109,10 @@ async def test_fetch_data_collects_volume_journal_and_series_names(source):
         "Association for Computational Linguistics: Human Language Technologies, "
         "Volume 1 (Long and Short Papers)"
     )
-    # LaTeX braces removed, both with and without "Proceedings of the"
+    # LaTeX braces removed; stored once, as written (matching without
+    # "Proceedings of the" is done via the venue key)
     assert volume in names
-    assert volume.removeprefix("Proceedings of the ") in names
+    assert volume.removeprefix("Proceedings of the ") not in names
     assert (
         "Findings of the Association for Computational Linguistics: ACL 2022" in names
     )

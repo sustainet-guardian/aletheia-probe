@@ -124,9 +124,54 @@ class JournalCache(CacheBase):
             f"Searching journals by name: '{name}' (normalized: '{name_lower}'), "
             f"source: {source_name}, assessment: {assessment}"
         )
+        results = self._search_journals_where(
+            "(LOWER(j.normalized_name) = ? OR LOWER(j.display_name) = ?)",
+            (name_lower, name_lower),
+            source_name,
+            assessment,
+        )
+        detail_logger.debug(
+            f"Search by name returned {len(results)} result(s) for '{name}'"
+        )
+        return results
 
+    def search_journals_by_venue_key(
+        self,
+        key: str,
+        source_name: str,
+        assessment: str,
+    ) -> list[dict[str, Any]]:
+        """Search for journals whose venue key equals ``key``.
+
+        Args:
+            key: Lookup key as returned by ``normalizer.venue_key``
+            source_name: Data source name to filter by
+            assessment: Assessment type to filter by
+
+        Returns:
+            List of matching journal records (empty for an empty key)
+        """
+        if not key:
+            return []
+        results = self._search_journals_where(
+            "j.venue_key = ?", (key,), source_name, assessment
+        )
+        detail_logger.debug(
+            f"Search by venue key returned {len(results)} result(s) for '{key}'"
+        )
+        return results
+
+    def _search_journals_where(
+        self,
+        condition: str,
+        params: tuple[str, ...],
+        source_name: str,
+        assessment: str,
+    ) -> list[dict[str, Any]]:
+        """Return the journals of one source and assessment matching ``condition``."""
         with self.get_connection_with_row_factory() as conn:
-            query = """
+            # condition is one of the fixed SQL fragments above, never user input
+            query = f"""
                 SELECT DISTINCT j.*,
                        sa.assessment as list_type,
                        GROUP_CONCAT(DISTINCT jn.name) as all_names
@@ -136,13 +181,11 @@ class JournalCache(CacheBase):
                 LEFT JOIN journal_names jn ON j.id = jn.journal_id
                 WHERE ds.name = ?
                   AND sa.assessment = ?
-                  AND (LOWER(j.normalized_name) = ? OR LOWER(j.display_name) = ?)
+                  AND {condition}
                 GROUP BY j.id
-            """
+            """  # nosec B608
 
-            cursor = conn.execute(
-                query, (source_name, assessment, name_lower, name_lower)
-            )
+            cursor = conn.execute(query, (source_name, assessment, *params))
             rows = cursor.fetchall()
 
             journal_ids = [dict(row)["id"] for row in rows] if rows else []
@@ -155,10 +198,6 @@ class JournalCache(CacheBase):
                 journal_dict["urls"] = urls_by_journal.get(journal_id, [])
                 journal_dict["journal_name"] = journal_dict["display_name"]
                 results.append(journal_dict)
-
-            detail_logger.debug(
-                f"Search by name returned {len(results)} result(s) for '{name}'"
-            )
             return results
 
     def _build_search_query(

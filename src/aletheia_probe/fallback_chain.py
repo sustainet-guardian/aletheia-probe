@@ -18,6 +18,7 @@ class FallbackStrategy(Enum):
     RAW_INPUT = "raw_input"
     ALIASES = "aliases"
     EXACT_ALIASES = "exact_aliases"
+    VENUE_KEY = "venue_key"
     ACRONYMS = "acronyms"
     SUBSTRING_MATCH = "substring_match"
     WORD_SIMILARITY = "word_similarity"

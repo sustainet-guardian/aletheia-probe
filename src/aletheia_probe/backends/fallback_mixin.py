@@ -4,7 +4,12 @@
 from typing import Any
 
 from ..models import QueryInput
+from ..normalizer import venue_key
 from ..utils.dead_code import code_is_used
+
+
+# Shorter keys ("nat", "ai") are too unspecific to identify a venue by name.
+MIN_VENUE_KEY_LENGTH: int = 5
 
 
 class FallbackStrategyMixin:
@@ -190,6 +195,26 @@ class FallbackStrategyMixin:
         return await self.handle_aliases_strategy(query_input)
 
     @code_is_used  # Called dynamically by FallbackStrategyExecutor
+    async def handle_venue_key_strategy(self, query_input: QueryInput) -> Any | None:
+        """Default venue key strategy implementation.
+
+        Searches with the edition-independent key of the original input
+        (``normalizer.venue_key``). A bare acronym has an empty key and is
+        not searched.
+
+        Args:
+            query_input: Query input with the original venue text
+
+        Returns:
+            Raw result data if found, None if the key is empty or no match
+        """
+        name = self._original_text(query_input)
+        key = venue_key(name).key
+        if len(key) < MIN_VENUE_KEY_LENGTH:
+            return None
+        return await self._search_by_venue_key(key, name)
+
+    @code_is_used  # Called dynamically by FallbackStrategyExecutor
     async def handle_acronyms_strategy(self, query_input: QueryInput) -> Any | None:
         """Default acronyms strategy implementation.
 
@@ -287,6 +312,21 @@ class FallbackStrategyMixin:
         raise NotImplementedError(
             f"Backend {self.__class__.__name__} must implement _search_by_name"
         )
+
+    @code_is_used  # Called by handle_venue_key_strategy
+    async def _search_by_venue_key(self, key: str, name: str) -> Any | None:
+        """Search by venue key - can be overridden by backend.
+
+        Backends without a venue key index find nothing with this strategy.
+
+        Args:
+            key: Lookup key as returned by ``normalizer.venue_key``
+            name: The input name the key was computed from
+
+        Returns:
+            Raw result data if found, None if no match
+        """
+        return None
 
     @code_is_used  # Called by handle_substring_match_strategy
     async def _search_by_substring(self, name: str) -> Any | None:

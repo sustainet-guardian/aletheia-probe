@@ -3,7 +3,9 @@
 
 import html
 import re
+import unicodedata
 from collections.abc import Callable
+from typing import NamedTuple
 
 from .logging_config import get_detail_logger
 from .models import NormalizedVenueInput, QueryInput, VenueType
@@ -633,6 +635,95 @@ class InputNormalizer:
                         mappings[acronym] = full_name
 
         return mappings
+
+
+class VenueKey(NamedTuple):
+    """Edition-independent lookup key of a venue name (see `venue_key`)."""
+
+    key: str
+    acronym: str | None
+
+
+_SPELLED_ORDINALS = (
+    "first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|"
+    "eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|"
+    "eighteenth|nineteenth|twentieth|thirtieth|fortieth|fiftieth|sixtieth|"
+    "seventieth|eightieth|ninetieth|hundredth"
+)
+# "CCS '23:", "SIGMOD 2022:", "KDD'24:" - an acronym and optional year before a colon
+_KEY_PREFIX_ACRONYM = re.compile(
+    r"^\s*([A-Z][A-Za-z0-9&/+\-]*[A-Z0-9])\s*['`’]?\s*\d{0,4}\s*:\s*"
+)
+# "... (TMA)", "... (RANLP 2019)", "... (ACL`05)"
+_KEY_TRAILING_ACRONYM = re.compile(r"\s*\(([A-Z][A-Za-z0-9&/+'`’\- ]{0,30})\)\s*$")
+_KEY_BARE_ACRONYM = re.compile(r"^[A-Z][A-Za-z0-9&/+'\-]*$")
+_KEY_SUBSTITUTIONS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"[‐-―\-_/]"), " "),
+    (
+        re.compile(r"^\s*(in\s+)?(proceedings|proc\.?)\s+(of\s+)?(the\s+)?"),
+        "",
+    ),
+    (re.compile(r"\b(19|20)\d{2}\b"), " "),
+    (re.compile(r"\b\d+(st|nd|rd|th|e|re|eme)\b"), " "),
+    (re.compile(rf"\b({_SPELLED_ORDINALS})\b"), " "),
+    (re.compile(r"\b(part|vol|volume|no)\.?\s+([ivxlc]+|\d+)\b"), " "),
+    (re.compile(r"[^\w\s]"), " "),
+    (re.compile(r"^\s*the\s+"), ""),
+    (re.compile(r"\s+"), " "),
+]
+
+
+def _acronym_core(text: str) -> str:
+    """Drop a trailing year or edition number from an acronym ("RANLP 2019")."""
+    return re.sub(r"[\s'`’\-]*\d+$", "", text).strip()
+
+
+def venue_key(name: str) -> VenueKey:
+    """Return the edition-independent lookup key of a venue name.
+
+    The key is the same for a venue's editions and the usual citation forms:
+    it is lowercase and ASCII-folded, drops "Proceedings of (the)", years,
+    ordinals, "Part/Volume N", content in brackets and punctuation, and
+    separates a leading acronym prefix ("CCS '23:") or a trailing acronym in
+    parentheses. That acronym is returned separately and is not part of the
+    key. The function is applied to data source names at sync time and to
+    the input at query time.
+
+    A bare acronym ("NAT", "NeurIPS") has an empty key: it is not a name.
+
+    Examples:
+        "CCS '23: Proceedings of the 2023 ACM Conference on Computer and
+        Communications Security" -> ("acm conference on computer and
+        communications security", "CCS")
+        "61st Annual Meeting of the Association for Computational Linguistics
+        (Volume 1: Long Papers)" -> ("annual meeting of the association for
+        computational linguistics", None)
+    """
+    text = html.unescape(name).strip()
+    while re.search(r"\{[^{}]*\}", text):
+        text = re.sub(r"\{([^{}]*)\}", r"\1", text)
+    text = text.replace("\\&", "&").strip()
+
+    if _KEY_BARE_ACRONYM.match(text) and sum(c.isupper() for c in text) >= 2:
+        return VenueKey("", text)
+
+    acronym: str | None = None
+    prefix = _KEY_PREFIX_ACRONYM.match(text)
+    if prefix and sum(c.isupper() for c in prefix.group(1)) >= 2:
+        acronym = prefix.group(1)
+        text = text[prefix.end() :]
+    trailing = _KEY_TRAILING_ACRONYM.search(text)
+    if trailing:
+        acronym = acronym or _acronym_core(trailing.group(1)) or None
+        text = text[: trailing.start()]
+
+    text = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", text)
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(c for c in text if not unicodedata.combining(c)).lower()
+    text = text.replace("&", " and ")
+    for pattern, replacement in _KEY_SUBSTITUTIONS:
+        text = pattern.sub(replacement, text)
+    return VenueKey(text.strip(), acronym)
 
 
 def normalize_case(text: str) -> str:
