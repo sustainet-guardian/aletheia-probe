@@ -76,7 +76,8 @@ class AcronymCache(CacheBase):
             cursor = conn.cursor()
             cursor.execute(
                 f"SELECT DISTINCT {self._VENUE_COLUMNS} FROM acronym_venues v "
-                f"{where} ORDER BY v.weight DESC, v.name, v.acronym",
+                f"{where} ORDER BY v.weight DESC, v.name, v.acronym",  # nosec B608
+                # `where` is one of the fixed clauses below; values are bound.
                 params,
             )
             rows = cursor.fetchall()
@@ -177,8 +178,10 @@ class AcronymCache(CacheBase):
     @staticmethod
     def _delete_venue_rows(cursor: Any, venue_id: int) -> None:
         # The connection does not enforce foreign keys; delete children first.
-        for table in ("acronym_venue_keys", "acronym_venue_issns"):
-            cursor.execute(f"DELETE FROM {table} WHERE venue_id = ?", (venue_id,))
+        cursor.execute("DELETE FROM acronym_venue_keys WHERE venue_id = ?", (venue_id,))
+        cursor.execute(
+            "DELETE FROM acronym_venue_issns WHERE venue_id = ?", (venue_id,)
+        )
         cursor.execute("DELETE FROM acronym_venues WHERE id = ?", (venue_id,))
 
     def import_dataset(self, data: Any, dataset: str | None = None) -> int:
@@ -312,12 +315,9 @@ class AcronymCache(CacheBase):
             cursor = conn.cursor()
             cursor.execute("SELECT COUNT(*) FROM acronym_venues")
             count = int(cursor.fetchone()[0])
-            for table in (
-                "acronym_venue_keys",
-                "acronym_venue_issns",
-                "acronym_venues",
-            ):
-                cursor.execute(f"DELETE FROM {table}")
+            cursor.execute("DELETE FROM acronym_venue_keys")
+            cursor.execute("DELETE FROM acronym_venue_issns")
+            cursor.execute("DELETE FROM acronym_venues")
             conn.commit()
             detail_logger.debug(f"Deleted all {count} acronym venues")
             return count
