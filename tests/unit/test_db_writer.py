@@ -229,6 +229,41 @@ class TestAsyncDBWriter:
             assert cursor.fetchone()[0] == 2
 
     @pytest.mark.asyncio
+    async def test_batch_write_journals_stores_venue_key_and_acronym(
+        self, db_writer, memory_db
+    ):
+        """The acronym that venue_key separates from the name is stored."""
+        test_journals: list[JournalDataDict] = [
+            {
+                "journal_name": "Acta Advances in Agricultural Sciences (AAAS)",
+                "normalized_name": "acta advances in agricultural sciences (aaas)",
+            },
+            {"journal_name": "Plain Journal", "normalized_name": "plain journal"},
+        ]
+
+        with patch(
+            "aletheia_probe.cache_sync.db_writer.DataSourceManager"
+        ) as mock_dsm_class:
+            mock_dsm = DataSourceManager()
+            mock_dsm.db_path = memory_db
+            mock_dsm_class.return_value = mock_dsm
+            db_writer._batch_write_journals("test_source", "predatory", test_journals)
+
+        with get_configured_connection(memory_db) as conn:
+            rows = conn.execute(
+                "SELECT display_name, venue_key, venue_acronym FROM journals "
+                "ORDER BY display_name"
+            ).fetchall()
+        assert [tuple(row) for row in rows] == [
+            (
+                "Acta Advances in Agricultural Sciences (AAAS)",
+                "acta advances in agricultural sciences",
+                "AAAS",
+            ),
+            ("Plain Journal", "plain journal", None),
+        ]
+
+    @pytest.mark.asyncio
     async def test_batch_write_journals_new_source(self, db_writer, memory_db):
         """Test batch writing with new source that needs registration."""
         test_journals: list[JournalDataDict] = [

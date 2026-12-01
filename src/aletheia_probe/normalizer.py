@@ -4,7 +4,6 @@
 import html
 import re
 import unicodedata
-from collections.abc import Callable
 from typing import NamedTuple
 
 from .logging_config import get_detail_logger
@@ -178,15 +177,11 @@ class InputNormalizer:
             )
             return None
 
-    def normalize(
-        self, raw_input: str, acronym_lookup: Callable[[str], str | None] | None = None
-    ) -> QueryInput:
+    def normalize(self, raw_input: str) -> QueryInput:
         """Normalize input and extract identifiers.
 
         Args:
             raw_input: Raw user input string
-            acronym_lookup: Optional function to look up acronym expansions.
-                           Should accept acronym (str) and return full name (str | None).
 
         Returns:
             QueryInput with normalized data and extracted identifiers
@@ -234,15 +229,6 @@ class InputNormalizer:
         # Add extracted acronyms to aliases for better matching
         aliases.extend(extracted_acronyms)
 
-        # Check if input looks like a standalone acronym and try to expand it
-        acronym_expanded_from = None
-        if self._is_standalone_acronym(raw_input.strip()) and acronym_lookup:
-            expanded_name = acronym_lookup(raw_input.strip())
-            if expanded_name:
-                # Add expanded name as an alias
-                aliases.append(expanded_name)
-                acronym_expanded_from = raw_input.strip()
-
         # Remove duplicates while preserving order
         seen: set[str] = set()
         unique_aliases: list[str] = []
@@ -254,12 +240,10 @@ class InputNormalizer:
 
         return QueryInput(
             raw_input=raw_input.strip(),
-            acronym_expanded_from=acronym_expanded_from,
             extracted_acronym_mappings=acronym_mappings,
             normalized_venue=NormalizedVenueInput(
                 original_text=raw_input.strip(),
                 name=normalized,
-                acronym=acronym_expanded_from,
                 issn=identifiers.get("issn"),
                 eissn=identifiers.get("eissn"),
                 venue_type=VenueType.UNKNOWN,

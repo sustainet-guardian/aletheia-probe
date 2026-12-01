@@ -504,8 +504,22 @@ always gives the same results.
   or not confident, the input is looked up in the acronym database (as an
   acronym, as another name of a venue, then by ISSN) and assessed once more
   with the venue's name; the more confident result is kept.
-- The venue of the requested type (journal or conference) with the most
-  evidence is used.
+- The venue type (journal or conference) is a preference: venues of the
+  requested type are considered first, all venues of the acronym only if it
+  has none of that type.
+- A bare acronym ("ICML") is resolved only if all of these hold:
+  - one venue has at least 95% of the evidence of the acronym's venues;
+  - that venue has records from at least two sources of the dataset;
+  - no predatory list uses the acronym for another venue (predatory
+    conferences copy well-known acronyms). The acronym is taken from the
+    listed name, e.g. "Acta Advances in Agricultural Sciences (AAAS)".
+
+  The result then has its confidence lowered by 10% and its reasoning says
+  which venue the acronym was resolved to. Otherwise the reasoning says why
+  it was not, e.g. `Acronym 'CCS' is ambiguous: 'ACM Conference on Computer
+  and Communications Security' (dblp, openalex; 85%); ...`.
+- Another name of a venue or an ISSN identifies the venue; the venue with
+  the most evidence among the matches is used.
 - `--no-acronyms` turns this retry off.
 - `lookup journal|conference` shows the acronym candidates with their share
   of the evidence as confidence.
@@ -520,7 +534,9 @@ aletheia-probe acronym status
 aletheia-probe acronym import acronyms.json
 aletheia-probe acronym import acronyms.json --no-merge   # replace everything
 
-# Download the dataset of the latest release of a GitHub repository
+# Download the dataset of the latest release of
+# sustainet-guardian/venue-acronyms-2026 (or of another repository)
+aletheia-probe acronym sync
 aletheia-probe acronym sync --repo owner/name
 
 # Delete all venues

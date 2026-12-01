@@ -4,7 +4,8 @@
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from .cache import AcronymCache, AcronymVenue, JournalCache
+from .acronym_resolution import AcronymResolution, AcronymResolver
+from .cache import AcronymCache, JournalCache
 from .logging_config import get_detail_logger, get_status_logger
 from .models import QueryInput, VenueType
 from .normalizer import input_normalizer
@@ -80,6 +81,7 @@ class VenueLookupService:
     ) -> None:
         self.acronym_cache = acronym_cache or AcronymCache()
         self.journal_cache = journal_cache or JournalCache()
+        self.resolver = AcronymResolver(self.acronym_cache, self.journal_cache)
 
     def lookup(
         self,
@@ -304,12 +306,6 @@ class VenueLookupService:
                 eissn=eissn,
             )
 
-    @staticmethod
-    def _evidence_share(venue: AcronymVenue, venues: list[AcronymVenue]) -> float:
-        """Share of the evidence of all venues found that this venue has."""
-        total = sum(item.weight for item in venues)
-        return venue.weight / total if total else 1.0 / len(venues)
-
     def _add_acronym_candidates(
         self,
         base_query: QueryInput,
@@ -320,27 +316,23 @@ class VenueLookupService:
         issns: set[str],
         eissns: set[str],
     ) -> set[str]:
-        """Add candidates from the acronym venues.
+        """Add candidates from the acronym venues, as ``AcronymResolver`` resolves them.
 
-        Each source (the acronym itself, the venue name and its aliases, an
-        input ISSN) adds the venue of the requested type with the most
-        evidence; its confidence is that venue's share of the evidence.
+        Each source (the bare acronym, the venue name and its aliases, an
+        input ISSN) adds the venue it resolves to; its confidence is that
+        venue's share of the evidence.
         """
         raw_input = base_query.raw_input.strip()
         entity_type = venue_type.value
         resolved_normalized_names: set[str] = set()
 
-        def add(
-            venues: list[AcronymVenue], source: str, issn: str | None = None
-        ) -> AcronymVenue | None:
-            typed = [venue for venue in venues if venue.entity_type == entity_type]
-            pool = typed if issn is None else venues
-            if not pool:
-                return None
-            venue = pool[0]
+        def add(resolution: AcronymResolution, source: str) -> bool:
+            venue = resolution.venue
+            if venue is None:
+                return False
             normalized = self._normalize_name_for_lookup(venue.name)
             if not normalized:
-                return None
+                return False
             normalized_names.add(normalized)
             resolved_normalized_names.add(normalized)
             self._add_candidate(
@@ -348,14 +340,14 @@ class VenueLookupService:
                 candidate_keys=candidate_keys,
                 source=source,
                 normalized_name=normalized,
-                confidence=self._evidence_share(venue, pool),
+                confidence=resolution.share,
                 acronym=venue.acronym,
-                issn=issn,
+                issn=resolution.query if resolution.via == "issn" else None,
             )
-            return venue
+            return True
 
         if input_normalizer._is_standalone_acronym(raw_input):
-            add(self.acronym_cache.venues_for_acronym(raw_input), "acronym_exact")
+            add(self.resolver.resolve_acronym(raw_input, entity_type), "acronym_exact")
 
         variant_inputs = [raw_input]
         base_name = (
@@ -371,20 +363,16 @@ class VenueLookupService:
         for variant_input in variant_inputs:
             if not variant_input:
                 continue
-            venue = add(
-                self.acronym_cache.venues_for_name(variant_input), "acronym_variant"
-            )
-            if venue:
-                issns.update(issn for issn in venue.issns if issn)
+            resolution = self.resolver.resolve_name(variant_input, entity_type)
+            if add(resolution, "acronym_variant") and resolution.venue:
+                issns.update(issn for issn in resolution.venue.issns if issn)
 
         input_issn = (
             base_query.normalized_venue.input_identifiers.get("issn")
             if base_query.normalized_venue
             else None
         )
-        if input_issn and add(
-            self.acronym_cache.venues_for_issn(input_issn), "acronym_issn", input_issn
-        ):
+        if input_issn and add(self.resolver.resolve_issn(input_issn), "acronym_issn"):
             issns.add(input_issn)
 
         # No local table currently provides explicit eISSN variants.

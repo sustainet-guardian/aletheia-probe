@@ -35,9 +35,13 @@ def _venue(
         name=name,
         entity_type=entity_type,
         entity_types={entity_type: 1},
-        evidence={"dblp": {"records": 1, "count": 1}},
-        weight=1,
+        evidence={
+            "dblp": {"records": 1, "count": 1},
+            "openalex": {"records": 1, "count": 1},
+        },
+        weight=2,
         issns=issns,
+        keys=(),
     )
 
 
@@ -48,6 +52,7 @@ class TestVenueLookupService:
         """Collect normalized names and identifiers from local cache sources."""
         acronym_cache = Mock()
         journal_cache = Mock()
+        journal_cache.venues_with_acronym.return_value = []
 
         journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims(
             issn="0028-0836", eissn="1476-4687"
@@ -79,6 +84,7 @@ class TestVenueLookupService:
         """Resolve standalone acronym candidates for conference lookup."""
         acronym_cache = Mock()
         journal_cache = Mock()
+        journal_cache.venues_with_acronym.return_value = []
 
         journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims()
         journal_cache.search_journals.return_value = []
@@ -102,6 +108,7 @@ class TestVenueLookupService:
         """Resolve acronym via canonical title without broad cache search."""
         acronym_cache = Mock()
         journal_cache = Mock()
+        journal_cache.venues_with_acronym.return_value = []
 
         journal_cache.get_identifier_claims_by_normalized_name.side_effect = (
             lambda name: (
@@ -131,6 +138,7 @@ class TestVenueLookupService:
         """Resolve a venue name from ISSN-only input via journal cache."""
         acronym_cache = Mock()
         journal_cache = Mock()
+        journal_cache.venues_with_acronym.return_value = []
 
         journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims()
         journal_cache.search_journals.side_effect = (
@@ -169,6 +177,7 @@ class TestVenueLookupService:
         """Mixed name+identifier input should resolve names from identifier reverse lookup."""
         acronym_cache = Mock()
         journal_cache = Mock()
+        journal_cache.venues_with_acronym.return_value = []
 
         journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims()
         journal_cache.search_journals.side_effect = (
@@ -204,6 +213,7 @@ class TestVenueLookupService:
         """Use exact title lookup only for name-based input."""
         acronym_cache = Mock()
         journal_cache = Mock()
+        journal_cache.venues_with_acronym.return_value = []
 
         journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims(
             issn="0028-0836", eissn="1476-4687"
@@ -235,6 +245,7 @@ class TestVenueLookupService:
     def test_lookup_conflicting_identifier_claims_are_not_used(self):
         """Sources disagreeing on a name's ISSN yield no identifiers and a warning."""
         journal_cache = Mock()
+        journal_cache.venues_with_acronym.return_value = []
         journal_cache.get_identifier_claims_by_normalized_name.return_value = (
             IdentifierClaims(
                 normalized_name="shared name",
@@ -265,6 +276,7 @@ class TestVenueLookupService:
     def test_lookup_reverse_identifier_warns_on_different_names(self):
         """One ISSN listed under different names by several sources is warned."""
         journal_cache = Mock()
+        journal_cache.venues_with_acronym.return_value = []
         journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims()
         journal_cache.search_journals.return_value = [
             {
@@ -297,6 +309,7 @@ class TestVenueLookupService:
     def test_lookup_reverse_identifier_same_name_from_several_sources(self):
         """Several sources listing an ISSN under one name is not a warning."""
         journal_cache = Mock()
+        journal_cache.venues_with_acronym.return_value = []
         journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims()
         journal_cache.search_journals.return_value = [
             {

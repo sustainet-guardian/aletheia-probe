@@ -9,6 +9,7 @@ import aiohttp
 import click
 
 from ..cache.acronym_cache import validate_dataset
+from ..constants import DEFAULT_ACRONYM_DATASET_REPO
 from ..logging_config import get_status_logger
 from .context import CoreCommandContext
 
@@ -101,7 +102,8 @@ def register_acronym_commands(main: click.Group, context: CoreCommandContext) ->
     @acronym.command(name="sync")
     @click.option(
         "--repo",
-        required=True,
+        default=DEFAULT_ACRONYM_DATASET_REPO,
+        show_default=True,
         help="GitHub repository (owner/name) whose latest release holds the dataset",
     )
     @click.option(
