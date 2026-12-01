@@ -5,6 +5,7 @@ import asyncio
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any
 
 from .acronym_resolution import AcronymResolution, AcronymResolver
@@ -97,10 +98,21 @@ class QueryDispatcher:
         self.status_logger = get_status_logger()
         self.cross_validation_registry = get_cross_validation_registry()
         self.quality_processor = QualityAssessmentProcessor()
-        self.journal_cache = JournalCache()
-        self.lookup_service = VenueLookupService(journal_cache=self.journal_cache)
         self._cache_ttl_hours_override: int | None = None
         self._backend_cache: dict[str, Backend] = {}
+
+    # The caches open (and create) the cache database. They are created on
+    # first use, not with the module-level `query_dispatcher`, so that
+    # importing aletheia_probe never touches the working directory.
+    @cached_property
+    def journal_cache(self) -> JournalCache:
+        """The journal cache, opened on first use."""
+        return JournalCache()
+
+    @cached_property
+    def lookup_service(self) -> VenueLookupService:
+        """The venue lookup service, created on first use."""
+        return VenueLookupService(journal_cache=self.journal_cache)
 
     def set_cache_ttl_hours_override(self, hours: int) -> None:
         """Override cache TTL for all backends.

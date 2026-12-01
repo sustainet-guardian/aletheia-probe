@@ -66,7 +66,9 @@ def dispatcher():
         )
         mock_journal_cache.upsert_journal_identifiers = Mock()
         mock_journal_cache_cls.return_value = mock_journal_cache
-        return QueryDispatcher()
+        dispatcher = QueryDispatcher()
+        dispatcher.journal_cache = mock_journal_cache
+        return dispatcher
 
 
 @pytest.fixture
