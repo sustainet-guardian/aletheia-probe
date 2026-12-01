@@ -665,7 +665,14 @@ _KEY_SUBSTITUTIONS: list[tuple[re.Pattern[str], str]] = [
     ),
     (re.compile(r"\b(19|20)\d{2}\b"), " "),
     (re.compile(r"\b\d+(st|nd|rd|th|e|re|eme)\b"), " "),
-    (re.compile(rf"\b({_SPELLED_ORDINALS})\b"), " "),
+    # "Thirty-Eighth": the hyphen is a space by now
+    (
+        re.compile(
+            r"\b((twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\s+)?"
+            rf"({_SPELLED_ORDINALS})\b"
+        ),
+        " ",
+    ),
     (re.compile(r"\b(part|vol|volume|no)\.?\s+([ivxlc]+|\d+)\b"), " "),
     (re.compile(r"[^\w\s]"), " "),
     (re.compile(r"^\s*the\s+"), ""),

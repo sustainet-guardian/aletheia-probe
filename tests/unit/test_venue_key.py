@@ -72,6 +72,17 @@ def test_citation_forms_share_one_key(name: str) -> None:
             None,
         ),
         ("Revista de Educação", "revista de educacao", None),
+        # Compound spelled ordinals
+        (
+            "Thirty-Eighth AAAI Conference on Artificial Intelligence",
+            "aaai conference on artificial intelligence",
+            None,
+        ),
+        (
+            "Twenty First International Conference on Machine Learning",
+            "international conference on machine learning",
+            None,
+        ),
         # A colon inside a title is not an acronym prefix
         (
             "Machine Learning: Science and Technology",
