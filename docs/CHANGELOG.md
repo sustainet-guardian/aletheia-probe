@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed every command overwriting the log file: `.aletheia-probe/aletheia-probe.log` was opened with `mode="w"`, so e.g. `aletheia-probe status` after a `sync` deleted the sync's detail log. Each run still starts a new file, but the logs of the five previous runs are kept as `aletheia-probe.log.1` … `.5` (#1121).
 - Fixed the Scopus quality flag column not being detected in current Elsevier exports: the mapping required a header containing both "discontinued" and "quality", but `ext_list_Oct_2026.xlsx` names the column `Titles Discontinued by Scopus`, so `quality_flagged` metadata was never set. The column is now matched by "discontinued" alone, which also covers the older header (#1122).
 
+### Removed
+
+- Removed the unused modules `abbreviation_learner` and `batch_acronym_processor` and the venue name comparison helpers `normalize_for_comparison`, `are_conference_names_equivalent` and `are_variants_of_same_venue` from `aletheia_probe.normalizer`. Nothing in the tool called them any more since the self-learning (#1159) and the CLI candidate workflow (#1160) were removed; acronym datasets are built with `ap-acronym`, and names are matched by `venue_key`.
+
 ### Notes
 
 - **Schema version 5 — cache rebuild required.** Existing cache databases (schema 4) are rejected with a message to delete the database and run `aletheia-probe sync` again; no data migration is needed, the sync fills the new `venue_key` column (#1148).

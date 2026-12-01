@@ -502,8 +502,7 @@ Another Journal,9876-5432,Another Publisher
                 ["acronym", "list", "--limit", "5"],
                 ["acronym", "add", "ICML", "International Conference on Machine Learning", "--entity-type", "conference"],
                 ["acronym", "add", "NeurIPS", "Neural Information Processing Systems", "--entity-type", "conference"],
-                # Test are_conference_names_equivalent: Add same acronym with abbreviation variation
-                # This triggers _check_existing_mapping -> are_conference_names_equivalent
+                # Add the same acronym again with an abbreviated name
                 ["acronym", "add", "ICML", "International Conf. on Machine Learning", "--entity-type", "conference"],
                 ["acronym", "list", "--limit", "10"],
                 ["acronym", "list", "--offset", "5", "--limit", "5"],
