@@ -1,475 +1,323 @@
 # SPDX-License-Identifier: MIT
-"""Venue acronym cache — consumer of pre-compiled venue-acronyms-2025 data.
+"""Venue acronym cache: the venues of each acronym from an `ap-acronym` dataset.
 
-Three normalized tables back this module:
+Three tables back this module:
 
-* ``venue_acronyms``         — one row per (acronym, entity_type) pair.
-* ``venue_acronym_variants`` — one row per observed name form (FK → venue_acronyms).
-* ``venue_acronym_issns``    — one row per known ISSN (FK → venue_acronyms).
+* ``acronym_venues``      — one row per (acronym, venue) with its evidence.
+* ``acronym_venue_keys``  — the ``venue_key`` of every name of a venue.
+* ``acronym_venue_issns`` — ISSNs of a venue.
 
-Canonical names and variant lists are produced upstream by the LLM consensus
-pipeline; this module only stores and retrieves them.
+An acronym may stand for several venues; all of them are stored. The
+dataset is built with `ap-acronym` (see docs/acronym-dataset-builder.md);
+this module only stores and retrieves it.
 """
 
 import json
-from pathlib import Path
+from dataclasses import dataclass
 from typing import Any
 
-from ..logging_config import get_detail_logger, get_status_logger
+from ..logging_config import get_detail_logger
+from ..normalizer import venue_key
 from .base import CacheBase
 
 
 detail_logger = get_detail_logger()
-status_logger = get_status_logger()
+
+DATASET_FORMAT = "aletheia-acronyms"
+DATASET_SCHEMA_VERSION = 1
+
+
+@dataclass(frozen=True)
+class AcronymVenue:
+    """One venue an acronym stands for, with its evidence."""
+
+    acronym: str
+    name: str
+    entity_type: str
+    entity_types: dict[str, int]
+    evidence: dict[str, dict[str, int]]
+    weight: int
+    issns: tuple[str, ...]
+
+
+def validate_dataset(data: Any) -> list[dict[str, Any]]:
+    """Return the acronym entries of a dataset, or raise ValueError.
+
+    Args:
+        data: The parsed JSON of a dataset file.
+    """
+    if not isinstance(data, dict) or data.get("format") != DATASET_FORMAT:
+        raise ValueError(
+            f"Not an acronym dataset: expected format '{DATASET_FORMAT}' "
+            "(built with ap-acronym)"
+        )
+    if data.get("schema_version") != DATASET_SCHEMA_VERSION:
+        raise ValueError(
+            f"Unsupported acronym dataset schema_version "
+            f"{data.get('schema_version')!r}; expected {DATASET_SCHEMA_VERSION}"
+        )
+    entries = data.get("acronyms")
+    if not isinstance(entries, list):
+        raise ValueError("Acronym dataset has no 'acronyms' list")
+    return entries
 
 
 class AcronymCache(CacheBase):
-    """Read/write access to the venue_acronyms cluster of tables."""
+    """Read/write access to the acronym venue tables."""
+
+    _VENUE_COLUMNS = (
+        "v.id, v.acronym, v.name, v.entity_type, v.entity_types, v.evidence, v.weight"
+    )
 
     # ------------------------------------------------------------------ lookup
 
-    def get_full_name_for_acronym(
-        self,
-        acronym: str,
-        entity_type: str,
-        min_confidence: float = 0.0,
-    ) -> str | None:
-        """Return the canonical name for an acronym, or None if not found.
-
-        Args:
-            acronym: The acronym to look up (e.g., 'ICML', 'JMLR')
-            entity_type: VenueType value (e.g., 'journal', 'conference')
-
-        Returns:
-            Canonical normalized name, or None if not found.
-        """
+    def _venues(self, where: str, params: tuple[Any, ...]) -> list[AcronymVenue]:
         with self.get_connection_with_row_factory() as conn:
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT canonical FROM venue_acronyms "
-                "WHERE acronym = ? COLLATE NOCASE AND entity_type = ? "
-                "AND confidence_score >= ?",
-                (acronym.strip(), entity_type, min_confidence),
+                f"SELECT DISTINCT {self._VENUE_COLUMNS} FROM acronym_venues v "
+                f"{where} ORDER BY v.weight DESC, v.name, v.acronym",
+                params,
             )
-            row = cursor.fetchone()
-            if row:
-                detail_logger.debug(
-                    f"Found canonical for '{acronym}' -> '{row['canonical']}'"
+            rows = cursor.fetchall()
+            venues = []
+            for row in rows:
+                cursor.execute(
+                    "SELECT issn FROM acronym_venue_issns WHERE venue_id = ? "
+                    "ORDER BY issn",
+                    (row["id"],),
                 )
-                return str(row["canonical"])
-            return None
+                venues.append(
+                    AcronymVenue(
+                        acronym=str(row["acronym"]),
+                        name=str(row["name"]),
+                        entity_type=str(row["entity_type"]),
+                        entity_types=json.loads(row["entity_types"]),
+                        evidence=json.loads(row["evidence"]),
+                        weight=int(row["weight"]),
+                        issns=tuple(str(r["issn"]) for r in cursor.fetchall()),
+                    )
+                )
+            return venues
+
+    def venues_for_acronym(self, acronym: str) -> list[AcronymVenue]:
+        """All venues of an acronym, most evidence first."""
+        return self._venues("WHERE v.acronym = ? COLLATE NOCASE", (acronym.strip(),))
+
+    def venues_for_name(self, name: str) -> list[AcronymVenue]:
+        """All acronym venues one of whose names has the venue key of `name`."""
+        key = venue_key(name).key
+        if not key:
+            return []
+        return self._venues(
+            "JOIN acronym_venue_keys k ON k.venue_id = v.id WHERE k.key = ?", (key,)
+        )
+
+    def venues_for_issn(self, issn: str) -> list[AcronymVenue]:
+        """All acronym venues with this ISSN."""
+        return self._venues(
+            "JOIN acronym_venue_issns i ON i.venue_id = v.id WHERE i.issn = ?",
+            (issn.strip(),),
+        )
+
+    @staticmethod
+    def _first_of_type(
+        venues: list[AcronymVenue], entity_type: str
+    ) -> AcronymVenue | None:
+        for venue in venues:
+            if venue.entity_type == entity_type:
+                return venue
+        return None
+
+    def get_full_name_for_acronym(self, acronym: str, entity_type: str) -> str | None:
+        """Name of the venue of this type with the most evidence for an acronym."""
+        venue = self._first_of_type(self.venues_for_acronym(acronym), entity_type)
+        if venue:
+            detail_logger.debug(f"Found venue for '{acronym}' -> '{venue.name}'")
+            return venue.name
+        return None
 
     def get_variant_match(
-        self,
-        variant: str,
-        entity_type: str,
-        min_confidence: float = 0.0,
-    ) -> dict[str, str | float] | None:
-        """Return canonical+acronym match data for a variant lookup.
-
-        Args:
-            variant: An abbreviated or alternative venue name.
-            entity_type: VenueType value (e.g., 'journal', 'conference').
-
-        Returns:
-            Dict with keys ``canonical`` and ``acronym``, or None if no match.
-        """
-        with self.get_connection_with_row_factory() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT va.canonical, va.acronym, va.confidence_score
-                FROM venue_acronyms va
-                JOIN venue_acronym_variants vav ON va.id = vav.venue_acronym_id
-                WHERE vav.variant = ? COLLATE NOCASE
-                  AND va.entity_type = ?
-                  AND va.confidence_score >= ?
-                LIMIT 1
-                """,
-                (variant.strip(), entity_type, min_confidence),
+        self, variant: str, entity_type: str
+    ) -> dict[str, str] | None:
+        """Venue name and acronym for a venue name of this type, or None."""
+        venue = self._first_of_type(self.venues_for_name(variant), entity_type)
+        if venue:
+            detail_logger.debug(
+                f"Found venue for name '{variant}' "
+                f"(acronym: '{venue.acronym}') -> '{venue.name}'"
             )
-            row = cursor.fetchone()
-            if row:
-                canonical = str(row["canonical"])
-                acronym = str(row["acronym"])
-                detail_logger.debug(
-                    f"Found canonical for variant '{variant}' "
-                    f"(acronym: '{acronym}') -> '{canonical}'"
-                )
-                return {
-                    "canonical": canonical,
-                    "acronym": acronym,
-                    "confidence_score": float(row["confidence_score"]),
-                }
-            return None
-
-    def get_canonical_for_variant(
-        self,
-        variant: str,
-        entity_type: str,
-        min_confidence: float = 0.0,
-    ) -> str | None:
-        """Return the canonical name for a venue variant (abbreviated) form.
-
-        Looks up the variant in the ``venue_acronym_variants`` table and returns
-        the canonical name of the parent acronym entry.  Enables lookup of
-        abbreviated forms such as "ieee trans. pattern anal. mach. intell.".
-
-        Args:
-            variant: An abbreviated or alternative venue name to look up
-            entity_type: VenueType value (e.g., 'journal', 'conference')
-
-        Returns:
-            Canonical name string, or None if no matching variant found.
-        """
-        match = self.get_variant_match(
-            variant, entity_type, min_confidence=min_confidence
-        )
-        if match:
-            return str(match["canonical"])
+            return {"canonical": venue.name, "acronym": venue.acronym}
         return None
 
-    def get_variants(self, acronym: str, entity_type: str) -> list[str]:
-        """Return all known name variants for an acronym.
+    def get_canonical_for_variant(self, variant: str, entity_type: str) -> str | None:
+        """Venue name for another name of the venue, or None."""
+        match = self.get_variant_match(variant, entity_type)
+        return match["canonical"] if match else None
 
-        Args:
-            acronym: The acronym to look up
-            entity_type: VenueType value
+    def get_issns(self, acronym: str, entity_type: str) -> list[str]:
+        """ISSNs of the venue of this type with the most evidence."""
+        venue = self._first_of_type(self.venues_for_acronym(acronym), entity_type)
+        return list(venue.issns) if venue else []
 
-        Returns:
-            List of variant strings in insertion order, empty list if not found.
-        """
-        with self.get_connection_with_row_factory() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT vav.variant
-                FROM venue_acronym_variants vav
-                JOIN venue_acronyms va ON va.id = vav.venue_acronym_id
-                WHERE va.acronym = ? COLLATE NOCASE AND va.entity_type = ?
-                ORDER BY vav.id
-                """,
-                (acronym.strip(), entity_type),
-            )
-            return [str(row["variant"]) for row in cursor.fetchall()]
-
-    def get_issn_match(
-        self,
-        issn: str,
-        min_confidence: float = 0.0,
-    ) -> dict[str, str | float] | None:
-        """Return canonical+acronym match data for an ISSN lookup.
-
-        Args:
-            issn: ISSN string (e.g. '1550-4859').
-
-        Returns:
-            Dict with keys ``canonical`` and ``acronym``, or None if no match.
-        """
-        detail_logger.debug(f"Looking up ISSN '{issn}'")
-        with self.get_connection_with_row_factory() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT va.canonical, va.acronym, va.confidence_score
-                FROM venue_acronyms va
-                JOIN venue_acronym_issns vai ON va.id = vai.venue_acronym_id
-                WHERE vai.issn = ?
-                  AND va.confidence_score >= ?
-                LIMIT 1
-                """,
-                (issn.strip(), min_confidence),
-            )
-            row = cursor.fetchone()
-            if row:
-                canonical = str(row["canonical"])
-                acronym = str(row["acronym"])
-                detail_logger.debug(
-                    f"Found canonical for ISSN '{issn}' "
-                    f"(acronym: '{acronym}') -> '{canonical}'"
-                )
-                return {
-                    "canonical": canonical,
-                    "acronym": acronym,
-                    "confidence_score": float(row["confidence_score"]),
-                }
-            return None
-
-    def get_canonical_for_issn(
-        self,
-        issn: str,
-        min_confidence: float = 0.0,
-    ) -> str | None:
-        """Return the canonical name for a venue identified by ISSN.
-
-        Searches the ``venue_acronym_issns`` table.  No entity_type filter is
-        applied because ISSNs are globally unique across venue types.
-
-        Args:
-            issn: ISSN string (e.g. '1550-4859')
-
-        Returns:
-            Canonical name string, or None if not found.
-        """
-        match = self.get_issn_match(issn, min_confidence=min_confidence)
-        if match:
-            return str(match["canonical"])
+    def get_issn_match(self, issn: str) -> dict[str, str] | None:
+        """Venue name and acronym for an ISSN, or None."""
+        venues = self.venues_for_issn(issn)
+        if venues:
+            return {"canonical": venues[0].name, "acronym": venues[0].acronym}
         return None
 
-    def get_issns(
-        self,
-        acronym: str,
-        entity_type: str,
-        min_confidence: float = 0.0,
-    ) -> list[str]:
-        """Return all known ISSNs for an acronym.
-
-        Args:
-            acronym: The acronym to look up
-            entity_type: VenueType value
-
-        Returns:
-            List of ISSN strings, empty list if not found.
-        """
-        with self.get_connection_with_row_factory() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT vai.issn
-                FROM venue_acronym_issns vai
-                JOIN venue_acronyms va ON va.id = vai.venue_acronym_id
-                WHERE va.acronym = ? COLLATE NOCASE
-                  AND va.entity_type = ?
-                  AND va.confidence_score >= ?
-                ORDER BY vai.id
-                """,
-                (acronym.strip(), entity_type, min_confidence),
-            )
-            return [str(row["issn"]) for row in cursor.fetchall()]
+    def get_canonical_for_issn(self, issn: str) -> str | None:
+        """Venue name for an ISSN, or None."""
+        match = self.get_issn_match(issn)
+        return match["canonical"] if match else None
 
     # ------------------------------------------------------------------ import
 
-    def import_acronyms(
-        self,
-        entries: list[dict[str, Any]],
-        source_file: str | None = None,
-    ) -> int:
-        """Bulk-import acronym entries from venue-acronyms-2025 pipeline output.
+    @staticmethod
+    def _delete_venue_rows(cursor: Any, venue_id: int) -> None:
+        # The connection does not enforce foreign keys; delete children first.
+        for table in ("acronym_venue_keys", "acronym_venue_issns"):
+            cursor.execute(f"DELETE FROM {table} WHERE venue_id = ?", (venue_id,))
+        cursor.execute("DELETE FROM acronym_venues WHERE id = ?", (venue_id,))
 
-        Each entry must have at minimum: acronym, entity_type, canonical.
-        Optional: confidence_score, issn (list of strings), variants (list of strings).
+    def import_dataset(self, data: Any, dataset: str | None = None) -> int:
+        """Import an `ap-acronym` dataset.
 
-        Existing rows for the same (acronym, entity_type) are replaced: the parent
-        row is upserted and the child variants/ISSNs are fully replaced.
+        A venue already stored for the same acronym and name is replaced.
 
         Args:
-            entries: List of acronym dicts from the pipeline JSON.
-            source_file: Filename of the source JSON (for provenance).
+            data: The parsed JSON of the dataset file.
+            dataset: Label stored with each venue (e.g. the file name).
 
         Returns:
-            Number of parent rows inserted or replaced.
+            Number of venues imported.
+
+        Raises:
+            ValueError: If the data is not a dataset of the supported format.
         """
-        if not entries:
-            return 0
-
+        entries = validate_dataset(data)
         count = 0
-        skipped = 0
-
         with self.get_connection_with_row_factory() as conn:
             cursor = conn.cursor()
             for entry in entries:
-                acronym = entry.get("acronym", "").strip()
-                entity_type = entry.get("entity_type", "")
-                canonical = entry.get("canonical", "").strip()
-
-                if not acronym or not entity_type or not canonical:
-                    detail_logger.warning(f"Skipping incomplete entry: {entry}")
-                    skipped += 1
-                    continue
-
-                confidence = float(entry.get("confidence_score", 0.0))
-                issns: list[str] = list(entry.get("issn") or [])
-                variants: list[str] = list(entry.get("variants") or [])
-
-                # Upsert parent row
-                cursor.execute(
-                    """
-                    INSERT INTO venue_acronyms
-                        (acronym, entity_type, canonical, confidence_score, source_file)
-                    VALUES (?, ?, ?, ?, ?)
-                    ON CONFLICT(acronym, entity_type) DO UPDATE SET
-                        canonical        = excluded.canonical,
-                        confidence_score = excluded.confidence_score,
-                        source_file      = excluded.source_file,
-                        imported_at      = CURRENT_TIMESTAMP
-                    """,
-                    (acronym, entity_type, canonical, confidence, source_file),
-                )
-
-                # Resolve the row id (works for both INSERT and UPDATE paths)
-                cursor.execute(
-                    "SELECT id FROM venue_acronyms "
-                    "WHERE acronym = ? AND entity_type = ?",
-                    (acronym, entity_type),
-                )
-                venue_id: int = cursor.fetchone()["id"]
-
-                # Replace variants
-                cursor.execute(
-                    "DELETE FROM venue_acronym_variants WHERE venue_acronym_id = ?",
-                    (venue_id,),
-                )
-                for v in variants:
-                    v = str(v).strip()
-                    if v:
-                        cursor.execute(
-                            "INSERT OR IGNORE INTO venue_acronym_variants "
-                            "(venue_acronym_id, variant) VALUES (?, ?)",
-                            (venue_id, v),
+                acronym = str(entry.get("acronym") or "").strip()
+                for venue in entry.get("venues") or []:
+                    name = str(venue.get("name") or "").strip()
+                    entity_types: dict[str, int] = venue.get("entity_types") or {}
+                    if not acronym or not name or not entity_types:
+                        detail_logger.warning(
+                            f"Skipping incomplete acronym venue: {acronym!r} {venue}"
                         )
-
-                # Replace ISSNs
-                cursor.execute(
-                    "DELETE FROM venue_acronym_issns WHERE venue_acronym_id = ?",
-                    (venue_id,),
-                )
-                for issn in issns:
-                    issn = str(issn).strip()
-                    if issn:
-                        cursor.execute(
-                            "INSERT OR IGNORE INTO venue_acronym_issns "
-                            "(venue_acronym_id, issn) VALUES (?, ?)",
-                            (venue_id, issn),
-                        )
-
-                count += 1
-
+                        continue
+                    evidence: dict[str, dict[str, int]] = venue.get("evidence") or {}
+                    entity_type = sorted(
+                        entity_types.items(), key=lambda item: (-item[1], item[0])
+                    )[0][0]
+                    weight = sum(int(e.get("count", 0)) for e in evidence.values())
+                    cursor.execute(
+                        "SELECT id FROM acronym_venues "
+                        "WHERE acronym = ? COLLATE NOCASE AND name = ?",
+                        (acronym, name),
+                    )
+                    for (old_id,) in cursor.fetchall():
+                        self._delete_venue_rows(cursor, old_id)
+                    cursor.execute(
+                        """
+                        INSERT INTO acronym_venues (acronym, name, entity_type,
+                            entity_types, evidence, weight, dataset)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            acronym,
+                            name,
+                            entity_type,
+                            json.dumps(entity_types, sort_keys=True),
+                            json.dumps(evidence, sort_keys=True),
+                            weight,
+                            dataset,
+                        ),
+                    )
+                    venue_id = cursor.lastrowid
+                    keys = {venue_key(name).key, *(venue.get("keys") or [])}
+                    cursor.executemany(
+                        "INSERT OR IGNORE INTO acronym_venue_keys (venue_id, key) "
+                        "VALUES (?, ?)",
+                        [(venue_id, key) for key in sorted(keys) if key],
+                    )
+                    cursor.executemany(
+                        "INSERT OR IGNORE INTO acronym_venue_issns (venue_id, issn) "
+                        "VALUES (?, ?)",
+                        [(venue_id, issn) for issn in venue.get("issns") or [] if issn],
+                    )
+                    count += 1
             conn.commit()
-
-        if skipped:
-            detail_logger.info(f"Skipped {skipped} incomplete entries during import")
-        detail_logger.info(f"Imported {count} acronym entries from '{source_file}'")
+        detail_logger.info(f"Imported {count} acronym venues from {dataset}")
         return count
-
-    def import_from_file(self, json_path: Path) -> int:
-        """Import acronyms from a venue-acronyms-YYYY-MM.json file.
-
-        Args:
-            json_path: Path to the pipeline output JSON file.
-
-        Returns:
-            Number of rows inserted or replaced.
-        """
-        with open(json_path, encoding="utf-8") as f:
-            data = json.load(f)
-        entries = data.get("acronyms", [])
-        return self.import_acronyms(entries, source_file=json_path.name)
 
     # ------------------------------------------------------------------ stats / maintenance
 
-    def get_acronym_stats(self, entity_type: str | None = None) -> dict[str, int]:
-        """Return row counts from the acronym table.
-
-        Args:
-            entity_type: Optional filter (e.g., 'journal', 'conference').
-
-        Returns:
-            Dict with 'total_count'.
-        """
-        with self.get_connection_with_row_factory() as conn:
-            cursor = conn.cursor()
-            if entity_type:
-                cursor.execute(
-                    "SELECT COUNT(*) AS count FROM venue_acronyms WHERE entity_type = ?",
-                    (entity_type,),
-                )
-            else:
-                cursor.execute("SELECT COUNT(*) AS count FROM venue_acronyms")
-            count = cursor.fetchone()["count"]
-            detail_logger.debug(f"Acronym count ({entity_type or 'all'}): {count}")
-            return {"total_count": count}
-
     def get_full_stats(self) -> dict[str, Any]:
-        """Return detailed statistics across all three venue acronym tables.
-
-        Returns:
-            Dict with keys:
-            - ``total_acronyms``: total rows in venue_acronyms
-            - ``total_variants``: total rows in venue_acronym_variants
-            - ``total_issns``: total rows in venue_acronym_issns
-            - ``by_entity_type``: list of dicts with entity_type, acronyms,
-              variants, issns counts per type
-        """
+        """Counts of acronyms, venues, keys and ISSNs, also per venue type."""
         with self.get_connection_with_row_factory() as conn:
             cursor = conn.cursor()
-
-            cursor.execute("SELECT COUNT(*) AS c FROM venue_acronyms")
-            total_acronyms: int = cursor.fetchone()["c"]
-
-            cursor.execute("SELECT COUNT(*) AS c FROM venue_acronym_variants")
-            total_variants: int = cursor.fetchone()["c"]
-
-            cursor.execute("SELECT COUNT(*) AS c FROM venue_acronym_issns")
+            cursor.execute(
+                "SELECT COUNT(DISTINCT acronym COLLATE NOCASE) AS acronyms, "
+                "COUNT(*) AS venues FROM acronym_venues"
+            )
+            totals = cursor.fetchone()
+            cursor.execute("SELECT COUNT(*) AS c FROM acronym_venue_keys")
+            total_keys: int = cursor.fetchone()["c"]
+            cursor.execute("SELECT COUNT(*) AS c FROM acronym_venue_issns")
             total_issns: int = cursor.fetchone()["c"]
-
             cursor.execute(
                 """
-                SELECT
-                    va.entity_type,
-                    COUNT(DISTINCT va.id)          AS acronyms,
-                    COUNT(DISTINCT vav.id)         AS variants,
-                    COUNT(DISTINCT vai.id)         AS issns
-                FROM venue_acronyms va
-                LEFT JOIN venue_acronym_variants vav ON va.id = vav.venue_acronym_id
-                LEFT JOIN venue_acronym_issns    vai ON va.id = vai.venue_acronym_id
-                GROUP BY va.entity_type
-                ORDER BY acronyms DESC
+                SELECT entity_type,
+                       COUNT(DISTINCT acronym COLLATE NOCASE) AS acronyms,
+                       COUNT(*) AS venues
+                FROM acronym_venues
+                GROUP BY entity_type
+                ORDER BY venues DESC
                 """
             )
-            by_type = [
-                {
-                    "entity_type": row["entity_type"],
-                    "acronyms": row["acronyms"],
-                    "variants": row["variants"],
-                    "issns": row["issns"],
-                }
-                for row in cursor.fetchall()
-            ]
+            by_type = [dict(row) for row in cursor.fetchall()]
+            cursor.execute(
+                "SELECT COUNT(*) AS c FROM (SELECT acronym FROM acronym_venues "
+                "GROUP BY acronym COLLATE NOCASE HAVING COUNT(*) > 1)"
+            )
+            ambiguous: int = cursor.fetchone()["c"]
+            cursor.execute(
+                "SELECT DISTINCT dataset FROM acronym_venues "
+                "WHERE dataset IS NOT NULL ORDER BY dataset"
+            )
+            datasets = [str(row["dataset"]) for row in cursor.fetchall()]
 
         return {
-            "total_acronyms": total_acronyms,
-            "total_variants": total_variants,
+            "total_acronyms": int(totals["acronyms"]),
+            "total_venues": int(totals["venues"]),
+            "ambiguous_acronyms": ambiguous,
+            "total_keys": total_keys,
             "total_issns": total_issns,
             "by_entity_type": by_type,
+            "datasets": datasets,
         }
 
-    def clear_acronym_database(self, entity_type: str | None = None) -> int:
-        """Delete rows from the acronym table (cascades to variants and ISSNs).
-
-        Args:
-            entity_type: Optional filter; if None, deletes everything.
+    def clear_acronym_database(self) -> int:
+        """Delete all acronym venues with their keys and ISSNs.
 
         Returns:
-            Number of parent rows deleted.
+            Number of venues deleted.
         """
         with self.get_connection() as conn:
             cursor = conn.cursor()
-            if entity_type:
-                cursor.execute(
-                    "SELECT COUNT(*) FROM venue_acronyms WHERE entity_type = ?",
-                    (entity_type,),
-                )
-                count = int(cursor.fetchone()[0])
-                cursor.execute(
-                    "DELETE FROM venue_acronyms WHERE entity_type = ?", (entity_type,)
-                )
-                detail_logger.debug(
-                    f"Deleted {count} rows for entity_type '{entity_type}'"
-                )
-            else:
-                cursor.execute("SELECT COUNT(*) FROM venue_acronyms")
-                count = int(cursor.fetchone()[0])
-                cursor.execute("DELETE FROM venue_acronyms")
-                detail_logger.debug(f"Deleted all {count} rows from venue_acronyms")
+            cursor.execute("SELECT COUNT(*) FROM acronym_venues")
+            count = int(cursor.fetchone()[0])
+            for table in (
+                "acronym_venue_keys",
+                "acronym_venue_issns",
+                "acronym_venues",
+            ):
+                cursor.execute(f"DELETE FROM {table}")
             conn.commit()
+            detail_logger.debug(f"Deleted all {count} acronym venues")
             return count

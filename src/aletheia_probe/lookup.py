@@ -4,8 +4,7 @@
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from .cache import AcronymCache, JournalCache
-from .constants import DEFAULT_ACRONYM_CONFIDENCE_MIN
+from .cache import AcronymCache, AcronymVenue, JournalCache
 from .logging_config import get_detail_logger, get_status_logger
 from .models import QueryInput, VenueType
 from .normalizer import input_normalizer
@@ -86,7 +85,6 @@ class VenueLookupService:
         self,
         raw_input: str,
         venue_type: VenueType,
-        confidence_min: float = DEFAULT_ACRONYM_CONFIDENCE_MIN,
     ) -> LookupResult:
         """Resolve local normalization candidates for a venue string."""
         base_query = input_normalizer.normalize(raw_input)
@@ -156,7 +154,6 @@ class VenueLookupService:
         acronym_normalized_names = self._add_acronym_candidates(
             base_query,
             venue_type,
-            confidence_min,
             result,
             candidate_keys,
             normalized_names,
@@ -307,41 +304,59 @@ class VenueLookupService:
                 eissn=eissn,
             )
 
+    @staticmethod
+    def _evidence_share(venue: AcronymVenue, venues: list[AcronymVenue]) -> float:
+        """Share of the evidence of all venues found that this venue has."""
+        total = sum(item.weight for item in venues)
+        return venue.weight / total if total else 1.0 / len(venues)
+
     def _add_acronym_candidates(
         self,
         base_query: QueryInput,
         venue_type: VenueType,
-        confidence_min: float,
         result: LookupResult,
         candidate_keys: set[tuple[str, str, str | None, str | None]],
         normalized_names: set[str],
         issns: set[str],
         eissns: set[str],
     ) -> set[str]:
-        """Add candidates from acronym tables."""
+        """Add candidates from the acronym venues.
+
+        Each source (the acronym itself, the venue name and its aliases, an
+        input ISSN) adds the venue of the requested type with the most
+        evidence; its confidence is that venue's share of the evidence.
+        """
         raw_input = base_query.raw_input.strip()
         entity_type = venue_type.value
         resolved_normalized_names: set[str] = set()
 
-        if input_normalizer._is_standalone_acronym(raw_input):
-            expanded = self.acronym_cache.get_full_name_for_acronym(
-                raw_input,
-                entity_type,
-                min_confidence=confidence_min,
+        def add(
+            venues: list[AcronymVenue], source: str, issn: str | None = None
+        ) -> AcronymVenue | None:
+            typed = [venue for venue in venues if venue.entity_type == entity_type]
+            pool = typed if issn is None else venues
+            if not pool:
+                return None
+            venue = pool[0]
+            normalized = self._normalize_name_for_lookup(venue.name)
+            if not normalized:
+                return None
+            normalized_names.add(normalized)
+            resolved_normalized_names.add(normalized)
+            self._add_candidate(
+                result=result,
+                candidate_keys=candidate_keys,
+                source=source,
+                normalized_name=normalized,
+                confidence=self._evidence_share(venue, pool),
+                acronym=venue.acronym,
+                issn=issn,
             )
-            if expanded:
-                normalized_expanded = self._normalize_name_for_lookup(expanded)
-                if normalized_expanded:
-                    normalized_names.add(normalized_expanded)
-                    resolved_normalized_names.add(normalized_expanded)
-                    self._add_candidate(
-                        result=result,
-                        candidate_keys=candidate_keys,
-                        source="acronym_exact",
-                        normalized_name=normalized_expanded,
-                        confidence=confidence_min,
-                        acronym=raw_input,
-                    )
+            return venue
+
+        if input_normalizer._is_standalone_acronym(raw_input):
+            add(self.acronym_cache.venues_for_acronym(raw_input), "acronym_exact")
+
         variant_inputs = [raw_input]
         base_name = (
             base_query.normalized_venue.name if base_query.normalized_venue else None
@@ -356,69 +371,21 @@ class VenueLookupService:
         for variant_input in variant_inputs:
             if not variant_input:
                 continue
-            variant_match = self.acronym_cache.get_variant_match(
-                variant_input,
-                entity_type,
-                min_confidence=confidence_min,
+            venue = add(
+                self.acronym_cache.venues_for_name(variant_input), "acronym_variant"
             )
-            if not variant_match:
-                continue
-
-            canonical = str(variant_match.get("canonical") or "").strip()
-            acronym = str(variant_match.get("acronym") or "").strip() or None
-            confidence = float(variant_match.get("confidence_score") or 0.0)
-            canonical_normalized = self._normalize_name_for_lookup(canonical)
-            if not canonical_normalized:
-                continue
-
-            normalized_names.add(canonical_normalized)
-            resolved_normalized_names.add(canonical_normalized)
-            self._add_candidate(
-                result=result,
-                candidate_keys=candidate_keys,
-                source="acronym_variant",
-                normalized_name=canonical_normalized,
-                confidence=confidence,
-                acronym=acronym,
-            )
-
-            if acronym:
-                acronym_issns = self.acronym_cache.get_issns(
-                    acronym,
-                    entity_type,
-                    min_confidence=confidence_min,
-                )
-                for acronym_issn in acronym_issns:
-                    if acronym_issn:
-                        issns.add(acronym_issn)
+            if venue:
+                issns.update(issn for issn in venue.issns if issn)
 
         input_issn = (
             base_query.normalized_venue.input_identifiers.get("issn")
             if base_query.normalized_venue
             else None
         )
-        if input_issn:
-            issn_match = self.acronym_cache.get_issn_match(
-                input_issn, min_confidence=0.0
-            )
-            if issn_match:
-                canonical = str(issn_match.get("canonical") or "").strip()
-                acronym = str(issn_match.get("acronym") or "").strip() or None
-                confidence = float(issn_match.get("confidence_score") or 0.0)
-                canonical_normalized = self._normalize_name_for_lookup(canonical)
-                if canonical_normalized:
-                    normalized_names.add(canonical_normalized)
-                    resolved_normalized_names.add(canonical_normalized)
-                    self._add_candidate(
-                        result=result,
-                        candidate_keys=candidate_keys,
-                        source="acronym_issn",
-                        normalized_name=canonical_normalized,
-                        confidence=confidence,
-                        acronym=acronym,
-                        issn=input_issn,
-                    )
-                    issns.add(input_issn)
+        if input_issn and add(
+            self.acronym_cache.venues_for_issn(input_issn), "acronym_issn", input_issn
+        ):
+            issns.add(input_issn)
 
         # No local table currently provides explicit eISSN variants.
         _ = eissns

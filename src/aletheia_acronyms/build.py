@@ -93,7 +93,9 @@ def _venues(items: list[tuple[Evidence, str]]) -> list[dict[str, Any]]:
         entity_types: Counter[str] = Counter()
         records: dict[str, set[str]] = defaultdict(set)
         counts: Counter[str] = Counter()
+        issns: set[str] = set()
         for item, _key in group:
+            issns.update(item.issns)
             entity_types[item.entity_type] += item.count
             records[item.source].add(item.record)
             counts[item.source] += item.count
@@ -104,6 +106,7 @@ def _venues(items: list[tuple[Evidence, str]]) -> list[dict[str, Any]]:
                 "keys": sorted({key for _item, key in group}),
                 "names": names[:MAX_NAMES_PER_VENUE],
                 "entity_types": dict(sorted(entity_types.items())),
+                "issns": sorted(issns),
                 "evidence": {
                     source: {"records": len(records[source]), "count": counts[source]}
                     for source in sorted(records)

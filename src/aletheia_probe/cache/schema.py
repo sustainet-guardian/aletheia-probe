@@ -9,8 +9,8 @@ from .connection_utils import get_configured_connection
 
 
 # Schema version constants
-SCHEMA_VERSION = 5  # Current schema version
-MIN_COMPATIBLE_VERSION = 5  # Minimum version this code can work with
+SCHEMA_VERSION = 6  # Current schema version
+MIN_COMPATIBLE_VERSION = 6  # Minimum version this code can work with
 
 
 class SchemaVersionError(Exception):
@@ -162,14 +162,6 @@ def init_database(db_path: Path) -> None:
             return
 
         # New database - create with current schema
-        # Drop old venue_acronyms table if it exists (clean replacement)
-        cursor.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name='venue_acronyms'"
-        )
-        if cursor.fetchone():
-            cursor.execute("DROP TABLE venue_acronyms")
-            conn.commit()
-
         conn.executescript(
             f"""
             -- Schema version tracking table
@@ -254,52 +246,48 @@ def init_database(db_path: Path) -> None:
                 UNIQUE(journal_id, source_id)
             );
 
-            -- Venue acronyms: one row per (acronym, entity_type) pair.
-            -- Canonical name and confidence imported from venue-acronyms-2025 pipeline.
-            -- ISSNs and name variants are stored in dedicated child tables.
-            CREATE TABLE IF NOT EXISTS venue_acronyms (
+            -- Acronym venues: every venue an acronym stands for, as imported
+            -- from an `ap-acronym` dataset. One acronym may have many rows.
+            -- entity_type is the type with the most evidence; entity_types
+            -- and evidence (per source) are JSON; weight is the total
+            -- evidence count used for ordering.
+            CREATE TABLE IF NOT EXISTS acronym_venues (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 acronym TEXT NOT NULL COLLATE NOCASE,
+                name TEXT NOT NULL,
                 entity_type TEXT NOT NULL,
-                canonical TEXT NOT NULL,
-                confidence_score REAL DEFAULT 0.0,
-                source_file TEXT,
+                entity_types TEXT NOT NULL,
+                evidence TEXT NOT NULL,
+                weight INTEGER NOT NULL DEFAULT 0,
+                dataset TEXT,
                 imported_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE(acronym, entity_type),
+                UNIQUE(acronym, name),
                 CHECK (entity_type IN ({entity_type_values}))
             );
-            CREATE INDEX IF NOT EXISTS idx_venue_acronyms_acronym
-                ON venue_acronyms(acronym);
-            CREATE INDEX IF NOT EXISTS idx_venue_acronyms_canonical
-                ON venue_acronyms(canonical);
+            CREATE INDEX IF NOT EXISTS idx_acronym_venues_acronym
+                ON acronym_venues(acronym);
 
-            -- Venue name variants: all observed forms (expanded and abbreviated).
-            -- One row per variant string, FK to venue_acronyms.
-            CREATE TABLE IF NOT EXISTS venue_acronym_variants (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                venue_acronym_id INTEGER NOT NULL,
-                variant TEXT NOT NULL COLLATE NOCASE,
-                FOREIGN KEY (venue_acronym_id)
-                    REFERENCES venue_acronyms(id) ON DELETE CASCADE,
-                UNIQUE(venue_acronym_id, variant)
+            -- venue_key values of all names of an acronym venue
+            CREATE TABLE IF NOT EXISTS acronym_venue_keys (
+                venue_id INTEGER NOT NULL,
+                key TEXT NOT NULL,
+                FOREIGN KEY (venue_id)
+                    REFERENCES acronym_venues(id) ON DELETE CASCADE,
+                UNIQUE(venue_id, key)
             );
-            CREATE INDEX IF NOT EXISTS idx_venue_acronym_variants_variant
-                ON venue_acronym_variants(variant);
-            CREATE INDEX IF NOT EXISTS idx_venue_acronym_variants_acronym_id
-                ON venue_acronym_variants(venue_acronym_id);
+            CREATE INDEX IF NOT EXISTS idx_acronym_venue_keys_key
+                ON acronym_venue_keys(key);
 
-            -- Venue ISSNs: known ISSN values for a venue.
-            -- One row per ISSN, FK to venue_acronyms.
-            CREATE TABLE IF NOT EXISTS venue_acronym_issns (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                venue_acronym_id INTEGER NOT NULL,
+            -- ISSNs of an acronym venue
+            CREATE TABLE IF NOT EXISTS acronym_venue_issns (
+                venue_id INTEGER NOT NULL,
                 issn TEXT NOT NULL,
-                FOREIGN KEY (venue_acronym_id)
-                    REFERENCES venue_acronyms(id) ON DELETE CASCADE,
-                UNIQUE(venue_acronym_id, issn)
+                FOREIGN KEY (venue_id)
+                    REFERENCES acronym_venues(id) ON DELETE CASCADE,
+                UNIQUE(venue_id, issn)
             );
-            CREATE INDEX IF NOT EXISTS idx_venue_acronym_issns_issn
-                ON venue_acronym_issns(issn);
+            CREATE INDEX IF NOT EXISTS idx_acronym_venue_issns_issn
+                ON acronym_venue_issns(issn);
 
             -- Retraction statistics (purpose-built for RetractionWatch data)
             CREATE TABLE IF NOT EXISTS retraction_statistics (
@@ -437,5 +425,5 @@ def init_database(db_path: Path) -> None:
         set_schema_version(
             db_path,
             SCHEMA_VERSION,
-            "Schema v5: edition-independent venue_key column on journals",
+            "Schema v6: acronym_venues with all venues of an acronym and their evidence",
         )

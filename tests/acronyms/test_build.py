@@ -131,3 +131,34 @@ def test_display_name_is_the_clean_form_of_the_strongest_key() -> None:
     ]
     [venue] = build_dataset(evidence)["acronyms"][0]["venues"]
     assert venue["name"] == "AAAI Conference on Artificial Intelligence"
+
+
+def test_venue_issns_are_the_union_of_its_evidence(tmp_path: Path) -> None:
+    evidence = [
+        Evidence(
+            "TOSN",
+            "ACM Transactions on Sensor Networks",
+            "journal",
+            "openalex",
+            "CC0-1.0",
+            "S5",
+            1,
+            ("1550-4859",),
+        ),
+        Evidence(
+            "TOSN",
+            "ACM Transactions on Sensor Networks",
+            "journal",
+            "openalex",
+            "CC0-1.0",
+            "S6",
+            1,
+            ("1550-4867",),
+        ),
+    ]
+    path = tmp_path / "evidence.jsonl"
+    write_evidence(path, evidence)
+    assert list(read_evidence([path])) == evidence
+
+    [venue] = build_dataset(evidence)["acronyms"][0]["venues"]
+    assert venue["issns"] == ["1550-4859", "1550-4867"]

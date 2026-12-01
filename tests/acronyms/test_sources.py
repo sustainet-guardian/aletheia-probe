@@ -210,3 +210,18 @@ def test_openalex_extract_reads_snapshot_dir(tmp_path: Path) -> None:
             + "\n"
         )
     assert [e.acronym for e in openalex.extract(tmp_path)] == ["JOT"]
+
+
+def test_openalex_issns_go_with_the_counted_name() -> None:
+    source = {
+        "id": "https://openalex.org/S5",
+        "display_name": "ACM Transactions on Sensor Networks",
+        "alternate_titles": ["TOSN", "ACM Trans. Sens. Netw."],
+        "issn": ["1550-4867", "1550-4859"],
+        "type": "journal",
+    }
+    evidence = openalex.evidence_for_source(source)
+    assert [(e.name, e.issns) for e in evidence] == [
+        ("ACM Transactions on Sensor Networks", ("1550-4859", "1550-4867")),
+        ("ACM Trans. Sens. Netw.", ()),
+    ]

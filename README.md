@@ -54,10 +54,10 @@ aletheia-probe status
 # Assess a single journal
 aletheia-probe journal "Journal of Computer Science"
 
-# Sync acronym dataset used for acronym-based venue expansion
-aletheia-probe acronym sync
+# Import an acronym dataset (built with ap-acronym) for acronym-based matching
+aletheia-probe acronym import acronyms.json
 
-# Assess using a journal acronym after syncing the acronym dataset
+# Assess using a journal acronym after importing the acronym dataset
 aletheia-probe journal "JMLR"
 
 # Assess all journals in a BibTeX file (returns exit code 1 if predatory journals found)

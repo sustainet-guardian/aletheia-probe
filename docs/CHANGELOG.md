@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added DOAJ's change log of journals withdrawn for not adhering to best practice as a quality indicator (`doaj_withdrawn`). It does not vote: a match by ISSN is reported in the reasoning, together with "listed in DOAJ again" when DOAJ lists the journal today. The arXiv 2025 evaluation showed that as a predatory-list vote this source would override 2,543 legitimate verdicts, and that 16% of the withdrawn journals are reinstated (#1143).
 - Added the ACL Anthology as a legitimate-list backend (`acl_anthology`): the titles of all proceedings volumes, the journals and the venue series of the anthology are synced weekly from its BibTeX export and venue list. In the arXiv 2025 evaluation this source would have moved 66,144 cited references from `unknown` to `legitimate` without contradicting any existing verdict (#1103).
 
+### Changed
+
+- The acronym database now holds every venue an acronym stands for, as built by `ap-acronym`: each venue with its evidence per source, the venue keys of all its names and its ISSNs. Before, it held exactly one name per acronym and venue type, so a dataset could not express that "CCS" stands for several venues, and other names of a venue matched only in exactly the stored spelling; they now match by `venue_key`. For now the venue of the requested type with the most evidence is used; `lookup` reports its share of the evidence as confidence (step towards #1138 and #1139).
+- `acronym import` and `acronym sync` read only the `ap-acronym` dataset format and reject other files, including the 2025 `venue-acronyms` dataset. `acronym sync` needs `--repo`: no dataset in the new format is published yet.
+- Removed `--confidence-min` from `journal`, `conference`, `lookup journal` and `lookup conference`: it filtered on the per-entry confidence of the 2025 dataset, which the new format does not have.
+
 ### Fixed
 
 - Fixed the venue key keeping the tens of compound spelled ordinals: "Thirty-Eighth AAAI Conference on Artificial Intelligence" gave "thirty aaai conference on artificial intelligence", so editions numbered from twenty-first on did not share the key of the venue. "Twenty-first" to "ninety-ninth" are now removed as a whole (follow-up to #1136, #1148).
@@ -43,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Notes
 
+- **Schema version 6 — cache rebuild required.** Existing cache databases (schema 5) are rejected; delete the database, run `aletheia-probe sync` and import an acronym dataset again. No data migration is provided.
 - **Schema version 5 — cache rebuild required.** Existing cache databases (schema 4) are rejected with a message to delete the database and run `aletheia-probe sync` again; no data migration is needed, the sync fills the new `venue_key` column (#1148).
 - **Schema version 4 — cache rebuild required.** Existing cache databases (schema 3) are rejected with a message to delete the database and run `aletheia-probe sync` again. No data migration is provided: the merged rows of schema 3 cannot be split back into per-source claims (#1101).
 - Databases synced before the #1112 fix may retain a small number of orphaned `source_updates` (and possibly `source_assessments`) rows from sources that were re-synced under the old code. These rows are invisible to every query — all reads join through `data_sources.id` — so they're harmless, not incorrect; the update history they represented is unrecoverable and no action is needed.

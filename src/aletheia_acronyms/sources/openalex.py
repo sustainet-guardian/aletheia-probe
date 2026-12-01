@@ -62,6 +62,7 @@ def evidence_for_source(source: dict[str, Any]) -> list[Evidence]:
             full_names.append(name)
 
     record = str(source.get("id") or "").rsplit("/", 1)[-1]
+    issns = tuple(sorted({str(i) for i in source.get("issn") or [] if i}))
     return [
         Evidence(
             acronym=acronym,
@@ -74,6 +75,7 @@ def evidence_for_source(source: dict[str, Any]) -> list[Evidence]:
             # display name if it is one) carries it, the others only link
             # their keys to this venue.
             count=1 if index == 0 else 0,
+            issns=issns if index == 0 else (),
         )
         for acronym in sorted(acronyms)
         for index, name in enumerate(full_names)

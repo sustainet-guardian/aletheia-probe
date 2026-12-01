@@ -156,7 +156,6 @@ class TestAssessCommand:
                 True,
                 "text",
                 use_acronyms=True,
-                confidence_min=0.8,
             )
 
     def test_assess_with_json_format(self, runner):
@@ -185,7 +184,6 @@ class TestAssessCommand:
                 False,
                 "json",
                 use_acronyms=True,
-                confidence_min=0.8,
             )
 
     def test_assess_with_no_acronyms_flag(self, runner):
@@ -210,35 +208,6 @@ class TestAssessCommand:
                 False,
                 "text",
                 use_acronyms=False,
-                confidence_min=0.8,
-            )
-
-    def test_assess_with_confidence_min(self, runner):
-        """Test journal command with --confidence-min override."""
-        real_asyncio_run = asyncio.run
-
-        def run_coro(coro):
-            return real_asyncio_run(coro)
-
-        with (
-            patch("aletheia_probe.cli.asyncio.run", side_effect=run_coro),
-            patch("aletheia_probe.cli._async_assess_publication") as mock_async_assess,
-        ):
-            mock_async_assess.return_value = None
-
-            result = runner.invoke(
-                main,
-                ["journal", "Test Journal", "--confidence-min", "0.9"],
-            )
-
-            assert result.exit_code == 0
-            mock_async_assess.assert_called_once_with(
-                "Test Journal",
-                "journal",
-                False,
-                "text",
-                use_acronyms=True,
-                confidence_min=0.9,
             )
 
     def test_assess_invalid_format(self, runner):
@@ -259,7 +228,7 @@ class TestLookupCommand:
 
             assert result.exit_code == 0
             mock_run_lookup.assert_called_once_with(
-                "Nature", VenueType.JOURNAL, "text", 0.8, online=True
+                "Nature", VenueType.JOURNAL, "text", online=True
             )
 
     def test_lookup_conference_json_invokes_runner(self, runner):
@@ -272,7 +241,7 @@ class TestLookupCommand:
 
             assert result.exit_code == 0
             mock_run_lookup.assert_called_once_with(
-                "ICML", VenueType.CONFERENCE, "json", 0.8, online=True
+                "ICML", VenueType.CONFERENCE, "json", online=True
             )
 
     def test_lookup_journal_no_online_invokes_runner(self, runner):
@@ -282,7 +251,7 @@ class TestLookupCommand:
 
             assert result.exit_code == 0
             mock_run_lookup.assert_called_once_with(
-                "Nature", VenueType.JOURNAL, "text", 0.8, online=False
+                "Nature", VenueType.JOURNAL, "text", online=False
             )
 
     def test_lookup_journal_json_output(self, runner):
@@ -1235,13 +1204,13 @@ class TestAsyncMain:
 
             mock_normalizer.normalize.assert_called_once_with("AGENTS")
             mock_dispatcher.assess_journal.assert_awaited_once_with(
-                mock_query_input, use_acronyms=True, acronym_confidence_min=0.8
+                mock_query_input, use_acronyms=True
             )
             assert mock_query_input.venue_type == venue_type
 
     @pytest.mark.asyncio
     async def test_async_main_passes_acronym_options(self, mock_assessment_result):
-        """--no-acronyms and --confidence-min reach the dispatcher."""
+        """--no-acronyms reaches the dispatcher."""
         with (
             patch(
                 "aletheia_probe.cli_logic.assessment.input_normalizer"
@@ -1264,12 +1233,10 @@ class TestAsyncMain:
                 verbose=False,
                 output_format="text",
                 use_acronyms=False,
-                confidence_min=0.5,
             )
 
             assert mock_dispatcher.assess_journal.await_args.kwargs == {
                 "use_acronyms": False,
-                "acronym_confidence_min": 0.5,
             }
 
 
@@ -1282,9 +1249,12 @@ class TestAcronymCommands:
             mock_cache = MagicMock()
             mock_cache.get_full_stats.return_value = {
                 "total_acronyms": 0,
-                "total_variants": 0,
+                "total_venues": 0,
+                "ambiguous_acronyms": 0,
+                "total_keys": 0,
                 "total_issns": 0,
                 "by_entity_type": [],
+                "datasets": [],
             }
             mock_acronym_cache.return_value = mock_cache
 
@@ -1299,22 +1269,15 @@ class TestAcronymCommands:
             mock_cache = MagicMock()
             mock_cache.get_full_stats.return_value = {
                 "total_acronyms": 2,
-                "total_variants": 10,
-                "total_issns": 3,
+                "total_venues": 3,
+                "ambiguous_acronyms": 1,
+                "total_keys": 5,
+                "total_issns": 2,
                 "by_entity_type": [
-                    {
-                        "entity_type": "conference",
-                        "acronyms": 1,
-                        "variants": 7,
-                        "issns": 0,
-                    },
-                    {
-                        "entity_type": "journal",
-                        "acronyms": 1,
-                        "variants": 3,
-                        "issns": 3,
-                    },
+                    {"entity_type": "conference", "acronyms": 1, "venues": 2},
+                    {"entity_type": "journal", "acronyms": 1, "venues": 1},
                 ],
+                "datasets": ["acronyms-2026.json"],
             }
             mock_acronym_cache.return_value = mock_cache
 
@@ -1380,13 +1343,20 @@ class TestAcronymCommands:
         with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
             json.dump(
                 {
+                    "format": "aletheia-acronyms",
+                    "schema_version": 1,
                     "acronyms": [
                         {
                             "acronym": "ICML",
-                            "entity_type": "conference",
-                            "canonical": "international conference on machine learning",
+                            "venues": [
+                                {
+                                    "name": "International Conference on Machine Learning",
+                                    "entity_types": {"conference": 7},
+                                    "evidence": {"dblp": {"records": 1, "count": 7}},
+                                }
+                            ],
                         }
-                    ]
+                    ],
                 },
                 f,
             )
@@ -1395,7 +1365,7 @@ class TestAcronymCommands:
         try:
             with patch("aletheia_probe.cli.AcronymCache") as mock_acronym_cache:
                 mock_cache = MagicMock()
-                mock_cache.import_acronyms.return_value = 1
+                mock_cache.import_dataset.return_value = 1
                 mock_acronym_cache.return_value = mock_cache
 
                 result = runner.invoke(
@@ -1410,32 +1380,61 @@ class TestAcronymCommands:
                 )
 
                 assert result.exit_code == 0
-                mock_cache.import_acronyms.assert_called_once()
+                mock_cache.import_dataset.assert_called_once()
                 assert (
-                    mock_cache.import_acronyms.call_args.kwargs["source_file"]
+                    mock_cache.import_dataset.call_args.kwargs["dataset"]
                     == "manual-curation"
                 )
         finally:
             Path(temp_file).unlink(missing_ok=True)
+
+    def test_acronym_import_rejects_old_format(self, runner, tmp_path):
+        """A file not built with ap-acronym is refused, nothing is imported."""
+        old = tmp_path / "venue-acronyms-2025.json"
+        old.write_text(
+            json.dumps({"acronyms": [{"acronym": "ICML", "canonical": "x"}]})
+        )
+        with patch("aletheia_probe.cli.AcronymCache") as mock_acronym_cache:
+            mock_cache = MagicMock()
+            mock_acronym_cache.return_value = mock_cache
+
+            result = runner.invoke(main, ["acronym", "import", str(old)])
+
+            assert result.exit_code != 0
+            assert "aletheia-acronyms" in result.output
+            mock_cache.import_dataset.assert_not_called()
+
+    def test_acronym_sync_requires_repo(self, runner):
+        """There is no default dataset repository."""
+        result = runner.invoke(main, ["acronym", "sync"])
+        assert result.exit_code != 0
+        assert "--repo" in result.output
 
     def test_acronym_sync_downloads_and_imports(self, runner):
         """Test acronym sync downloads latest release dataset and imports it."""
         release_payload = {
             "assets": [
                 {
-                    "name": "venue-acronyms-2025-curated.json",
+                    "name": "acronyms-2026.json",
                     "browser_download_url": "https://example.org/dataset.json",
                 }
             ]
         }
         dataset_payload = {
+            "format": "aletheia-acronyms",
+            "schema_version": 1,
             "acronyms": [
                 {
-                    "acronym": "AAAI",
-                    "entity_type": "conference",
-                    "canonical": "aaai conference on artificial intelligence",
+                    "acronym": "ICML",
+                    "venues": [
+                        {
+                            "name": "International Conference on Machine Learning",
+                            "entity_types": {"conference": 7},
+                            "evidence": {"dblp": {"records": 1, "count": 7}},
+                        }
+                    ],
                 }
-            ]
+            ],
         }
 
         with (
@@ -1450,16 +1449,18 @@ class TestAcronymCommands:
             ),
         ):
             mock_cache = MagicMock()
-            mock_cache.import_acronyms.return_value = 1
+            mock_cache.import_dataset.return_value = 1
             mock_acronym_cache.return_value = mock_cache
 
-            result = runner.invoke(main, ["acronym", "sync"])
+            result = runner.invoke(
+                main, ["acronym", "sync", "--repo", "owner/acronyms"]
+            )
 
             assert result.exit_code == 0
-            mock_cache.import_acronyms.assert_called_once()
+            mock_cache.import_dataset.assert_called_once()
             assert (
-                mock_cache.import_acronyms.call_args.kwargs["source_file"]
-                == "venue-acronyms-2025-curated.json"
+                mock_cache.import_dataset.call_args.kwargs["dataset"]
+                == "acronyms-2026.json"
             )
 
     def test_acronym_sync_uses_source_override(self, runner):
@@ -1467,19 +1468,26 @@ class TestAcronymCommands:
         release_payload = {
             "assets": [
                 {
-                    "name": "venue-acronyms-2025-curated.json",
+                    "name": "acronyms-2026.json",
                     "browser_download_url": "https://example.org/dataset.json",
                 }
             ]
         }
         dataset_payload = {
+            "format": "aletheia-acronyms",
+            "schema_version": 1,
             "acronyms": [
                 {
-                    "acronym": "ICLR",
-                    "entity_type": "conference",
-                    "canonical": "international conference on learning representations",
+                    "acronym": "ICML",
+                    "venues": [
+                        {
+                            "name": "International Conference on Machine Learning",
+                            "entity_types": {"conference": 7},
+                            "evidence": {"dblp": {"records": 1, "count": 7}},
+                        }
+                    ],
                 }
-            ]
+            ],
         }
 
         with (
@@ -1494,16 +1502,24 @@ class TestAcronymCommands:
             ),
         ):
             mock_cache = MagicMock()
-            mock_cache.import_acronyms.return_value = 1
+            mock_cache.import_dataset.return_value = 1
             mock_acronym_cache.return_value = mock_cache
 
             result = runner.invoke(
-                main, ["acronym", "sync", "--source", "github-release-v1"]
+                main,
+                [
+                    "acronym",
+                    "sync",
+                    "--repo",
+                    "owner/acronyms",
+                    "--source",
+                    "github-release-v1",
+                ],
             )
 
             assert result.exit_code == 0
-            mock_cache.import_acronyms.assert_called_once()
+            mock_cache.import_dataset.assert_called_once()
             assert (
-                mock_cache.import_acronyms.call_args.kwargs["source_file"]
+                mock_cache.import_dataset.call_args.kwargs["dataset"]
                 == "github-release-v1"
             )

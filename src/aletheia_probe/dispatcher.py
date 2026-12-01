@@ -13,7 +13,6 @@ from .constants import (
     AGREEMENT_BONUS_AMOUNT,
     CONFIDENCE_THRESHOLD_HIGH,
     CONFIDENCE_THRESHOLD_LOW,
-    DEFAULT_ACRONYM_CONFIDENCE_MIN,
 )
 from .cross_validation import get_cross_validation_registry
 from .enums import AssessmentType, EvidenceType
@@ -116,7 +115,6 @@ class QueryDispatcher:
         query_input: QueryInput,
         *,
         use_acronyms: bool = True,
-        acronym_confidence_min: float = DEFAULT_ACRONYM_CONFIDENCE_MIN,
     ) -> AssessmentResult:
         """Assess a journal using all enabled backends.
 
@@ -124,8 +122,6 @@ class QueryDispatcher:
             query_input: Normalized query input
             use_acronyms: Whether to retry with an expansion from the acronym
                 table when the first result is not confident
-            acronym_confidence_min: Minimum acronym dataset confidence for
-                that expansion
 
         Returns:
             AssessmentResult with aggregated assessment from all backends
@@ -187,7 +183,6 @@ class QueryDispatcher:
             query_input,
             enabled_backends,
             start_time,
-            acronym_confidence_min,
         )
 
     async def _normalize_for_dispatch(
@@ -203,7 +198,6 @@ class QueryDispatcher:
         lookup_result = self.lookup_service.lookup(
             query_input.raw_input,
             venue_type=requested_venue_type,
-            confidence_min=DEFAULT_ACRONYM_CONFIDENCE_MIN,
         )
         query_identifiers = (
             dict(query_input.normalized_venue.input_identifiers)
@@ -667,14 +661,13 @@ class QueryDispatcher:
         query_input: QueryInput,
         enabled_backends: list[Backend],
         start_time: float,
-        min_confidence: float = DEFAULT_ACRONYM_CONFIDENCE_MIN,
     ) -> AssessmentResult:
         """Try acronym/variant/ISSN expansion fallback if initial results are not confident.
 
         Three lookup paths are attempted in order:
         1. Standalone acronym (e.g. "ICML") → ``get_full_name_for_acronym``.
         2. Abbreviated variant form (e.g. "ieee trans. pattern anal. mach. intell.")
-           → ``get_canonical_for_variant`` (JOIN against venue_acronym_variants).
+           → ``get_canonical_for_variant`` (by the venue key of the name).
         3. ISSN present in query identifiers → ``get_canonical_for_issn``.
 
         Args:
@@ -682,7 +675,6 @@ class QueryDispatcher:
             query_input: The original query input
             enabled_backends: List of enabled backends for re-querying
             start_time: Start time for processing time calculation
-            min_confidence: Minimum acronym dataset confidence
 
         Returns:
             Either the original assessment_result or improved result from expansion
@@ -700,18 +692,16 @@ class QueryDispatcher:
                 expanded_name = acronym_cache.get_full_name_for_acronym(
                     query_input.raw_input,
                     entity_type,
-                    min_confidence=min_confidence,
                 )
 
-            # Path 2: abbreviated variant form → JOIN against venue_acronym_variants
+            # Path 2: another name of an acronym venue, by its venue key
             if not expanded_name:
                 expanded_name = acronym_cache.get_canonical_for_variant(
                     query_input.raw_input,
                     entity_type,
-                    min_confidence=min_confidence,
                 )
 
-            # Path 3: ISSN present in query → JOIN against venue_acronym_issns
+            # Path 3: ISSN present in query → ISSN of an acronym venue
             if not expanded_name:
                 issn = (
                     query_input.normalized_venue.issn
@@ -721,7 +711,6 @@ class QueryDispatcher:
                 if issn:
                     expanded_name = acronym_cache.get_canonical_for_issn(
                         issn,
-                        min_confidence=min_confidence,
                     )
 
             if expanded_name:
@@ -736,7 +725,6 @@ class QueryDispatcher:
                     return acronym_cache.get_full_name_for_acronym(
                         acr,
                         entity_type,
-                        min_confidence=min_confidence,
                     )
 
                 expanded_query = input_normalizer.normalize(

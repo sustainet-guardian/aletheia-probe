@@ -55,38 +55,42 @@ async def test_use_acronyms_gates_the_fallback(use_acronyms: bool) -> None:
             AsyncMock(return_value=_unknown("XYZC")),
         ) as fallback,
     ):
-        await query_dispatcher.assess_journal(
-            query, use_acronyms=use_acronyms, acronym_confidence_min=0.5
-        )
+        await query_dispatcher.assess_journal(query, use_acronyms=use_acronyms)
 
     if use_acronyms:
         fallback.assert_awaited_once()
-        assert fallback.await_args.args[4] == 0.5
     else:
         fallback.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("min_confidence", "expanded"),
-    [(0.5, "foo bar conference"), (0.8, None)],
-)
-async def test_fallback_uses_the_given_confidence(
-    isolated_test_cache: Path, min_confidence: float, expanded: str | None
+async def test_fallback_expands_to_the_venue_of_the_queried_type(
+    isolated_test_cache: Path,
 ) -> None:
-    """The acronym dataset threshold is the one passed by the caller."""
+    """The retry uses the venue of the queried type with the most evidence."""
     cache = AcronymCache(db_path=isolated_test_cache)
-    cache.import_acronyms(
-        [
-            {
-                "acronym": "XYZC",
-                "entity_type": "conference",
-                "canonical": "foo bar conference",
-                "confidence_score": 0.6,
-                "issn": [],
-                "variants": [],
-            }
-        ]
+    cache.import_dataset(
+        {
+            "format": "aletheia-acronyms",
+            "schema_version": 1,
+            "acronyms": [
+                {
+                    "acronym": "XYZC",
+                    "venues": [
+                        {
+                            "name": "Journal of Foo Bar",
+                            "entity_types": {"journal": 9},
+                            "evidence": {"openalex": {"records": 9, "count": 9}},
+                        },
+                        {
+                            "name": "Foo Bar Conference",
+                            "entity_types": {"conference": 2},
+                            "evidence": {"dblp": {"records": 1, "count": 2}},
+                        },
+                    ],
+                }
+            ],
+        }
     )
     query = input_normalizer.normalize("XYZC")
     query.venue_type = VenueType.CONFERENCE
@@ -98,10 +102,7 @@ async def test_fallback_uses_the_given_confidence(
         ) as query_backends,
     ):
         await query_dispatcher._try_acronym_fallback(
-            _unknown("XYZC"), query, [], time.time(), min_confidence
+            _unknown("XYZC"), query, [], time.time()
         )
 
-    if expanded:
-        assert query_backends.call_args.args[1].raw_input == expanded
-    else:
-        query_backends.assert_not_called()
+    assert query_backends.call_args.args[1].raw_input == "Foo Bar Conference"

@@ -3,7 +3,7 @@
 
 from unittest.mock import Mock, patch
 
-from aletheia_probe.cache import IdentifierClaims
+from aletheia_probe.cache import AcronymVenue, IdentifierClaims
 from aletheia_probe.lookup import VenueLookupService
 from aletheia_probe.models import VenueType
 
@@ -21,11 +21,24 @@ def _claims(issn: str | None = None, eissn: str | None = None) -> IdentifierClai
 def _idle_acronym_cache() -> Mock:
     """Acronym cache mock that resolves nothing."""
     acronym_cache = Mock()
-    acronym_cache.get_full_name_for_acronym.return_value = None
-    acronym_cache.get_variant_match.return_value = None
-    acronym_cache.get_issns.return_value = []
-    acronym_cache.get_issn_match.return_value = None
+    acronym_cache.venues_for_acronym.return_value = []
+    acronym_cache.venues_for_name.return_value = []
+    acronym_cache.venues_for_issn.return_value = []
     return acronym_cache
+
+
+def _venue(
+    name: str, acronym: str, entity_type: str, issns: tuple[str, ...] = ()
+) -> AcronymVenue:
+    return AcronymVenue(
+        acronym=acronym,
+        name=name,
+        entity_type=entity_type,
+        entity_types={entity_type: 1},
+        evidence={"dblp": {"records": 1, "count": 1}},
+        weight=1,
+        issns=issns,
+    )
 
 
 class TestVenueLookupService:
@@ -43,18 +56,10 @@ class TestVenueLookupService:
             {"display_name": "Nature", "issn": "0028-0836", "eissn": "1476-4687"}
         ]
 
-        acronym_cache.get_full_name_for_acronym.return_value = None
-        acronym_cache.get_variant_match.return_value = {
-            "canonical": "nature",
-            "acronym": "NAT",
-            "confidence_score": 0.91,
-        }
-        acronym_cache.get_issns.return_value = ["0028-0836"]
-        acronym_cache.get_issn_match.return_value = {
-            "canonical": "nature",
-            "acronym": "NAT",
-            "confidence_score": 0.91,
-        }
+        nature = _venue("nature", "NAT", "journal", ("0028-0836",))
+        acronym_cache.venues_for_acronym.return_value = []
+        acronym_cache.venues_for_name.return_value = [nature]
+        acronym_cache.venues_for_issn.return_value = [nature]
 
         service = VenueLookupService(
             acronym_cache=acronym_cache,
@@ -78,18 +83,17 @@ class TestVenueLookupService:
         journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims()
         journal_cache.search_journals.return_value = []
 
-        acronym_cache.get_full_name_for_acronym.return_value = (
-            "international conference on machine learning"
-        )
-        acronym_cache.get_variant_match.return_value = None
-        acronym_cache.get_issns.return_value = []
-        acronym_cache.get_issn_match.return_value = None
+        acronym_cache.venues_for_acronym.return_value = [
+            _venue("international conference on machine learning", "ICML", "conference")
+        ]
+        acronym_cache.venues_for_name.return_value = []
+        acronym_cache.venues_for_issn.return_value = []
 
         service = VenueLookupService(
             acronym_cache=acronym_cache,
             journal_cache=journal_cache,
         )
-        result = service.lookup("ICML", VenueType.CONFERENCE, confidence_min=0.8)
+        result = service.lookup("ICML", VenueType.CONFERENCE)
 
         assert "international conference on machine learning" in result.normalized_names
         assert any(c.source == "acronym_exact" for c in result.candidates)
@@ -106,12 +110,11 @@ class TestVenueLookupService:
                 else _claims()
             )
         )
-        acronym_cache.get_full_name_for_acronym.return_value = (
-            "advances in complex systems"
-        )
-        acronym_cache.get_variant_match.return_value = None
-        acronym_cache.get_issns.return_value = []
-        acronym_cache.get_issn_match.return_value = None
+        acronym_cache.venues_for_acronym.return_value = [
+            _venue("advances in complex systems", "ACS", "journal")
+        ]
+        acronym_cache.venues_for_name.return_value = []
+        acronym_cache.venues_for_issn.return_value = []
 
         service = VenueLookupService(
             acronym_cache=acronym_cache,
@@ -144,10 +147,9 @@ class TestVenueLookupService:
             )
         )
 
-        acronym_cache.get_full_name_for_acronym.return_value = None
-        acronym_cache.get_variant_match.return_value = None
-        acronym_cache.get_issns.return_value = []
-        acronym_cache.get_issn_match.return_value = None
+        acronym_cache.venues_for_acronym.return_value = []
+        acronym_cache.venues_for_name.return_value = []
+        acronym_cache.venues_for_issn.return_value = []
 
         service = VenueLookupService(
             acronym_cache=acronym_cache,
@@ -183,10 +185,9 @@ class TestVenueLookupService:
             )
         )
 
-        acronym_cache.get_full_name_for_acronym.return_value = None
-        acronym_cache.get_variant_match.return_value = None
-        acronym_cache.get_issns.return_value = []
-        acronym_cache.get_issn_match.return_value = None
+        acronym_cache.venues_for_acronym.return_value = []
+        acronym_cache.venues_for_name.return_value = []
+        acronym_cache.venues_for_issn.return_value = []
 
         service = VenueLookupService(
             acronym_cache=acronym_cache,
@@ -215,10 +216,9 @@ class TestVenueLookupService:
             }
         ]
 
-        acronym_cache.get_full_name_for_acronym.return_value = None
-        acronym_cache.get_variant_match.return_value = None
-        acronym_cache.get_issns.return_value = []
-        acronym_cache.get_issn_match.return_value = None
+        acronym_cache.venues_for_acronym.return_value = []
+        acronym_cache.venues_for_name.return_value = []
+        acronym_cache.venues_for_issn.return_value = []
 
         service = VenueLookupService(
             acronym_cache=acronym_cache,

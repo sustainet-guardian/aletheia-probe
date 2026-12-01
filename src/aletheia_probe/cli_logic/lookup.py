@@ -22,14 +22,11 @@ def _run_lookup_cli(
     publication_name: str,
     venue_type: VenueType,
     output_format: str,
-    confidence_min: float,
     online: bool = True,
 ) -> None:
     """Run lookup and print results in the requested format."""
     service = VenueLookupService()
-    result = service.lookup(
-        publication_name, venue_type=venue_type, confidence_min=confidence_min
-    )
+    result = service.lookup(publication_name, venue_type=venue_type)
     if online:
         asyncio.run(_enrich_lookup_result_online(result))
     _enforce_lookup_input_consistency(result)

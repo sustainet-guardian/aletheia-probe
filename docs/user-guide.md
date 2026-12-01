@@ -480,28 +480,56 @@ backends:
 
 ## Venue Acronym Management
 
-The venue acronym expansion system automatically expands abbreviations for journals and conferences to their full names during assessment. This improves matching accuracy when processing bibliographic data where venues may be referenced by common acronyms like "ICSE" (International Conference on Software Engineering), "JMLR" (Journal of Machine Learning Research), or "NIPS" (Neural Information Processing Systems).
+Citations often name a venue only by its acronym ("ICSE", "JMLR") or by
+another name than the one a data source uses. The acronym database maps
+acronyms and venue names to the venues they stand for, so that such inputs
+can still be matched.
 
-### How Acronym Expansion Works
+### The dataset
 
-When you query a journal or conference name, the system automatically:
+The database is filled from a dataset built with `ap-acronym` from open
+bibliographic data (see [Building acronym datasets](acronym-dataset-builder.md)).
+An acronym keeps **all** venues it stands for, each with its evidence per
+source; "CCS", for example, stands for the ACM Conference on Computer and
+Communications Security and for several smaller venues. Every venue also
+keeps the venue keys of all its names and its ISSNs.
 
-1. **Detects acronyms**: Identifies when input appears to be an acronym (short, mostly uppercase)
-2. **Database lookup**: Searches the local acronym database for known expansions
-3. **Expands for matching**: Uses the full conference name for better backend matching
-4. **Preserves original**: Tracks the original acronym in `acronym_expanded_from` field
+The database is only changed by `acronym import`, `acronym sync` and
+`acronym clear`; an assessment never writes to it, so the same dataset
+always gives the same results.
 
-The acronym database is only changed by explicit commands (`acronym sync`, `acronym import`, `acronym add`, `acronym clear`); an assessment never writes to it, so the same dataset always gives the same results.
+### How it is used
 
-**Example workflow:**
+- If the first result of `journal`, `conference` or `bibtex` is `UNKNOWN`
+  or not confident, the input is looked up in the acronym database (as an
+  acronym, as another name of a venue, then by ISSN) and assessed once more
+  with the venue's name; the more confident result is kept.
+- The venue of the requested type (journal or conference) with the most
+  evidence is used.
+- `--no-acronyms` turns this retry off.
+- `lookup journal|conference` shows the acronym candidates with their share
+  of the evidence as confidence.
+
+### Commands
+
 ```bash
-# User queries an acronym
-aletheia-probe conference "ICSE"
+# Counts of acronyms, venues, name keys and ISSNs
+aletheia-probe acronym status
 
-# System automatically expands to "International Conference on Software Engineering"
-# Backend searches use the full name for better results
-# Output shows: acronym_expanded_from: "ICSE"
+# Import a dataset file built with ap-acronym (adds to the stored venues)
+aletheia-probe acronym import acronyms.json
+aletheia-probe acronym import acronyms.json --no-merge   # replace everything
+
+# Download the dataset of the latest release of a GitHub repository
+aletheia-probe acronym sync --repo owner/name
+
+# Delete all venues
+aletheia-probe acronym clear --confirm
 ```
+
+A venue already stored for the same acronym and name is replaced on
+import. Files in other formats (e.g. the 2025 `venue-acronyms` dataset) are
+rejected.
 
 ### Normalization Gate And Conflict Handling
 
@@ -518,154 +546,9 @@ Key behavior:
    - Mismatches are treated as hard conflicts.
    - In hard conflict cases, result is `INSUFFICIENT_DATA` and no backend assessment is accepted.
 
-3. **One acronym path for all commands**
-   - `journal`, `conference` and `bibtex` assess a venue string the same way.
-   - If the first result is `UNKNOWN` or not confident, the name is looked up in the acronym table (acronym, variant, then ISSN) and assessed once more with the expanded name; the more confident result is kept.
-   - `--no-acronyms` turns this retry off; `--confidence-min` sets the minimum acronym dataset confidence for it.
-
-4. **ISSN enrichment and verification**
+3. **ISSN enrichment and verification**
    - Crossref/OpenAlex checks are always attempted during normalization/lookup enrichment.
    - External API failures are non-fatal (execution continues), but unresolved ISSN mappings are not promoted to strong candidates.
-
-### Automatic vs Manual Acronym Management
-
-**Automatic expansion** happens during assessment:
-- Input normalization checks if query looks like an acronym
-- Local database provides expansions for better matching
-- The acronym table is only read; assessments never add mappings
-
-**Manual management** allows database control:
-- Pre-populate common acronyms for your field
-- Correct automatic mappings
-- Add institution-specific abbreviations
-- View and clear stored mappings
-
-### Benefits
-
-- **Better Matching**: Full names improve backend search accuracy
-- **Standardization**: Consistent conference naming across bibliographic data
-- **Automation**: Reduces manual effort in processing conference references
-- **Transparency**: Original acronyms preserved in assessment results
-
-### Available Commands
-
-The `aletheia-probe acronym` command group provides the following subcommands for managing venue acronyms (both journals and conferences):
-
-#### Show Database Status
-
-```bash
-# Check if acronym database has entries
-aletheia-probe acronym status
-```
-
-Displays basic information about the acronym database, including total count of stored mappings.
-
-#### Display Statistics
-
-```bash
-# Show detailed database statistics
-aletheia-probe acronym stats
-```
-
-Provides detailed statistics including:
-- Total number of acronym mappings
-- Most recently used acronym
-- Oldest entry in database
-- Usage timestamps
-
-#### List All Mappings
-
-```bash
-# List all acronym mappings
-aletheia-probe acronym list
-
-# List with pagination
-aletheia-probe acronym list --limit 10
-aletheia-probe acronym list --limit 20 --offset 50
-```
-
-Shows all stored acronym mappings with details:
-- Acronym and full conference name
-- Source of the mapping (automatic detection vs. manual entry)
-- Creation and last-used timestamps
-- Normalized name for internal processing
-
-#### Add Manual Mapping
-
-```bash
-# Add a new conference acronym mapping
-aletheia-probe acronym add "ICSE" "International Conference on Software Engineering" --entity-type conference
-
-# Add a journal acronym mapping
-aletheia-probe acronym add "JMLR" "Journal of Machine Learning Research" --entity-type journal
-
-# Add with custom source attribution
-aletheia-probe acronym add "NIPS" "Neural Information Processing Systems" --entity-type conference --source "manual-2024"
-```
-
-Manually adds acronym mappings to the database. The `--entity-type` parameter is required and specifies the type of venue:
-- `journal` - For journal acronyms
-- `conference` - For conferences, workshops, symposia, and proceedings
-- Other VenueType values as needed
-
-Useful for:
-- Pre-populating common acronyms
-- Correcting automatic mappings
-- Adding institution-specific acronyms
-- Distinguishing between journals and conferences with the same acronym
-
-#### Clear Database
-
-```bash
-# Clear all mappings (with confirmation prompt)
-aletheia-probe acronym clear
-
-# Clear without confirmation prompt
-aletheia-probe acronym clear --confirm
-```
-
-Removes all acronym mappings from the database. Use with caution as this action cannot be undone.
-
-### Usage Examples
-
-**Building an acronym database:**
-```bash
-# Start with empty database
-aletheia-probe acronym status
-
-# Add common computer science conferences
-aletheia-probe acronym add "ICSE" "International Conference on Software Engineering" --entity-type conference
-aletheia-probe acronym add "FSE" "Foundations of Software Engineering" --entity-type conference
-aletheia-probe acronym add "ASE" "Automated Software Engineering" --entity-type conference
-
-# Add journal acronyms
-aletheia-probe acronym add "JMLR" "Journal of Machine Learning Research" --entity-type journal
-aletheia-probe acronym add "PLOS" "Public Library of Science" --entity-type journal
-
-# Check what was added
-aletheia-probe acronym list --limit 10
-
-# View statistics
-aletheia-probe acronym stats
-```
-
-**Managing existing mappings:**
-```bash
-# See current database size
-aletheia-probe acronym status
-
-# List recent entries
-aletheia-probe acronym list --limit 10
-
-# Clear outdated mappings if needed
-aletheia-probe acronym clear --confirm
-```
-
-### Integration with Assessment
-
-The acronym database integrates automatically with journal assessment workflows. When processing bibliographic data, the tool uses stored mappings to expand conference acronyms, improving the accuracy of conference name matching and assessment.
-
-For implementation details, see `src/aletheia_probe/cli.py`.
 
 ## Article Retraction Checking
 

@@ -18,7 +18,7 @@ from aletheia_probe.normalizer import input_normalizer
 def _rows(db_path: Path) -> list[tuple]:
     with sqlite3.connect(db_path) as conn:
         return conn.execute(
-            "SELECT acronym, entity_type, canonical FROM venue_acronyms ORDER BY 1, 2"
+            "SELECT acronym, entity_type, name FROM acronym_venues ORDER BY 1, 3"
         ).fetchall()
 
 
@@ -29,17 +29,23 @@ async def test_acronym_fallback_does_not_write_mappings(
     cache = AcronymCache(db_path=isolated_test_cache)
     # The expansion contains another acronym in parentheses ("FBC"), which
     # the dispatcher used to store as a new mapping.
-    cache.import_acronyms(
-        [
-            {
-                "acronym": "XYZC",
-                "entity_type": "conference",
-                "canonical": "foo bar conference (FBC)",
-                "confidence_score": 1.0,
-                "issn": [],
-                "variants": [],
-            }
-        ]
+    cache.import_dataset(
+        {
+            "format": "aletheia-acronyms",
+            "schema_version": 1,
+            "acronyms": [
+                {
+                    "acronym": "XYZC",
+                    "venues": [
+                        {
+                            "name": "foo bar conference (FBC)",
+                            "entity_types": {"conference": 1},
+                            "evidence": {"dblp": {"records": 1, "count": 1}},
+                        }
+                    ],
+                }
+            ],
+        }
     )
     before = _rows(isolated_test_cache)
 

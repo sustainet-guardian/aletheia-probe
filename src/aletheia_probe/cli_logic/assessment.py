@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 
 from ..batch_assessor import BibtexBatchAssessor
-from ..constants import DEFAULT_ACRONYM_CONFIDENCE_MIN
 from ..dispatcher import query_dispatcher
 from ..logging_config import get_status_logger
 from ..models import VenueType
@@ -61,7 +60,6 @@ async def _async_assess_publication(
     verbose: bool,
     output_format: str,
     use_acronyms: bool = True,
-    confidence_min: float = DEFAULT_ACRONYM_CONFIDENCE_MIN,
 ) -> None:
     """Assess one journal or conference name.
 
@@ -90,7 +88,6 @@ async def _async_assess_publication(
         result = await query_dispatcher.assess_journal(
             query_input,
             use_acronyms=use_acronyms,
-            acronym_confidence_min=confidence_min,
         )
 
         if output_format == "json":
