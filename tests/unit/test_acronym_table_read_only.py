@@ -8,7 +8,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from aletheia_probe.cache import AcronymCache
+from aletheia_probe.acronym_resolution import AcronymResolver
+from aletheia_probe.cache import AcronymCache, JournalCache
 from aletheia_probe.dispatcher import query_dispatcher
 from aletheia_probe.enums import AssessmentType
 from aletheia_probe.models import AssessmentResult, VenueType
@@ -40,7 +41,10 @@ async def test_acronym_fallback_does_not_write_mappings(
                         {
                             "name": "foo bar conference (FBC)",
                             "entity_types": {"conference": 1},
-                            "evidence": {"dblp": {"records": 1, "count": 1}},
+                            "evidence": {
+                                "dblp": {"records": 1, "count": 1},
+                                "openalex": {"records": 1, "count": 1},
+                            },
                         }
                     ],
                 }
@@ -63,7 +67,10 @@ async def test_acronym_fallback_does_not_write_mappings(
     )
 
     with (
-        patch("aletheia_probe.dispatcher.AcronymCache", return_value=cache),
+        patch(
+            "aletheia_probe.dispatcher.AcronymResolver",
+            return_value=AcronymResolver(cache, JournalCache(isolated_test_cache)),
+        ),
         patch.object(
             query_dispatcher, "_query_backends", AsyncMock(return_value=[])
         ) as query_backends,

@@ -3,13 +3,16 @@
 
 import asyncio
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from .acronym_resolution import AcronymResolution, AcronymResolver
 from .backends.base import Backend, get_backend_registry
-from .cache import AcronymCache, JournalCache, custom_list_manager
+from .cache import JournalCache, custom_list_manager
 from .config import get_config_manager
 from .constants import (
+    ACRONYM_CONFIDENCE_FACTOR,
     AGREEMENT_BONUS_AMOUNT,
     CONFIDENCE_THRESHOLD_HIGH,
     CONFIDENCE_THRESHOLD_LOW,
@@ -27,7 +30,7 @@ from .models import (
     QueryInput,
     VenueType,
 )
-from .normalizer import InputNormalizer, input_normalizer
+from .normalizer import input_normalizer
 from .openalex import create_openalex_client
 from .quality_assessment import QualityAssessmentProcessor
 from .validation import validate_issn
@@ -662,13 +665,18 @@ class QueryDispatcher:
         enabled_backends: list[Backend],
         start_time: float,
     ) -> AssessmentResult:
-        """Try acronym/variant/ISSN expansion fallback if initial results are not confident.
+        """Retry with a venue of the acronym dataset if the result is not confident.
 
-        Three lookup paths are attempted in order:
-        1. Standalone acronym (e.g. "ICML") → ``get_full_name_for_acronym``.
-        2. Abbreviated variant form (e.g. "ieee trans. pattern anal. mach. intell.")
-           → ``get_canonical_for_variant`` (by the venue key of the name).
-        3. ISSN present in query identifiers → ``get_canonical_for_issn``.
+        The input is resolved by ``AcronymResolver``, in this order:
+
+        1. a bare acronym (e.g. "ICML"), only if one venue clearly dominates;
+        2. another name of a venue, by its venue key;
+        3. an ISSN of the query.
+
+        The backends are then queried once more with the venue's name. An
+        assessment reached from a bare acronym has its confidence lowered
+        by ``ACRONYM_CONFIDENCE_FACTOR``; the reasoning says how the acronym
+        was resolved, or why it was not.
 
         Args:
             assessment_result: The initial assessment result
@@ -679,77 +687,72 @@ class QueryDispatcher:
         Returns:
             Either the original assessment_result or improved result from expansion
         """
-        if self._should_try_acronym_fallback(assessment_result, query_input):
-            normalizer = InputNormalizer()
-            acronym_cache = AcronymCache()
+        if not self._should_try_acronym_fallback(assessment_result, query_input):
+            return assessment_result
 
-            # Use original venue type for all acronym/variant lookups
-            entity_type = query_input.venue_type.value
-            expanded_name: str | None = None
+        resolver = AcronymResolver()
+        venue_type = query_input.venue_type.value
+        raw_input = query_input.raw_input.strip()
+        notes: list[str] = []
 
-            # Path 1: standalone acronym (e.g. "ICML") → direct acronym lookup
-            if normalizer._is_standalone_acronym(query_input.raw_input):
-                expanded_name = acronym_cache.get_full_name_for_acronym(
-                    query_input.raw_input,
-                    entity_type,
+        def resolutions() -> Iterator[AcronymResolution]:
+            if input_normalizer._is_standalone_acronym(raw_input):
+                yield resolver.resolve_acronym(raw_input, venue_type)
+            yield resolver.resolve_name(raw_input, venue_type)
+            issn = (
+                query_input.normalized_venue.issn
+                if query_input.normalized_venue
+                else None
+            )
+            if issn:
+                yield resolver.resolve_issn(issn)
+
+        resolution = None
+        for candidate in resolutions():
+            if candidate.venue:
+                resolution = candidate
+                break
+            if candidate.note:
+                notes.append(candidate.note)
+
+        if resolution is None or resolution.venue is None:
+            if notes:
+                return assessment_result.model_copy(
+                    update={"reasoning": [*assessment_result.reasoning, *notes]}
                 )
+            return assessment_result
 
-            # Path 2: another name of an acronym venue, by its venue key
-            if not expanded_name:
-                expanded_name = acronym_cache.get_canonical_for_variant(
-                    query_input.raw_input,
-                    entity_type,
-                )
+        expanded_name = resolution.venue.name
+        self.status_logger.info(
+            f"No confident results for '{query_input.raw_input}'. "
+            f"Retrying with expanded name: '{expanded_name}'"
+        )
+        expanded_query = input_normalizer.normalize(expanded_name)
+        expanded_query.venue_type = query_input.venue_type
+        expanded_query.acronym_expanded_from = query_input.raw_input
 
-            # Path 3: ISSN present in query → ISSN of an acronym venue
-            if not expanded_name:
-                issn = (
-                    query_input.normalized_venue.issn
-                    if query_input.normalized_venue
-                    else None
-                )
-                if issn:
-                    expanded_name = acronym_cache.get_canonical_for_issn(
-                        issn,
-                    )
+        retry_results = await self._query_backends(enabled_backends, expanded_query)
+        retry_assessment = self._calculate_assessment(
+            expanded_query, retry_results, time.time() - start_time
+        )
+        confidence = retry_assessment.confidence
+        if resolution.via == "acronym":
+            confidence *= ACRONYM_CONFIDENCE_FACTOR
+        if confidence <= assessment_result.confidence:
+            return assessment_result
 
-            if expanded_name:
-                self.status_logger.info(
-                    f"No confident results for '{query_input.raw_input}'. "
-                    f"Retrying with expanded name: '{expanded_name}'"
-                )
-
-                # Create new query input with expanded name
-                # Create acronym lookup closure that uses the same entity_type
-                def acronym_lookup_for_type(acr: str) -> str | None:
-                    return acronym_cache.get_full_name_for_acronym(
-                        acr,
-                        entity_type,
-                    )
-
-                expanded_query = input_normalizer.normalize(
-                    expanded_name,
-                    acronym_lookup=acronym_lookup_for_type,
-                )
-                expanded_query.venue_type = query_input.venue_type
-
-                # Re-query backends with expanded name
-                retry_results = await self._query_backends(
-                    enabled_backends, expanded_query
-                )
-
-                # Calculate new assessment
-                retry_assessment = self._calculate_assessment(
-                    expanded_query, retry_results, time.time() - start_time
-                )
-
-                # If retry gave better results, use it and mark acronym expansion
-                if retry_assessment.confidence > assessment_result.confidence:
-                    retry_assessment.acronym_expanded_from = query_input.raw_input
-                    retry_assessment.acronym_expansion_used = True
-                    return retry_assessment
-
-        return assessment_result
+        return retry_assessment.model_copy(
+            update={
+                "confidence": confidence,
+                "reasoning": [
+                    *notes,
+                    *([resolution.note] if resolution.note else []),
+                    *retry_assessment.reasoning,
+                ],
+                "acronym_expanded_from": query_input.raw_input,
+                "acronym_expansion_used": True,
+            }
+        )
 
     def _get_enabled_backends(self) -> list[Backend]:
         """Get list of enabled and configured backends."""

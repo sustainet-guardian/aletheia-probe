@@ -20,7 +20,7 @@ from pybtex.database import (  # type: ignore
 )
 from pybtex.scanner import PybtexError, PybtexSyntaxError  # type: ignore
 
-from .cache import AcronymCache
+from .acronym_resolution import AcronymResolver
 from .logging_config import get_detail_logger, get_status_logger
 from .models import BibtexEntry, VenueType
 
@@ -1054,9 +1054,9 @@ class BibtexParser:
             macro_name = match.group(1)  # Get the name without backslash
             acronym = macro_name.upper()  # Convert to uppercase (e.g., pasp -> PASP)
 
-            # Try to look up the acronym in the cache (for journals)
-            acronym_cache = AcronymCache()
-            full_name = acronym_cache.get_full_name_for_acronym(acronym, "journal")
+            # Resolve the acronym with the acronym dataset (for journals)
+            venue = AcronymResolver().resolve_acronym(acronym, "journal").venue
+            full_name = venue.name if venue else None
 
             if full_name:
                 # Preserve original macro acronym while appending resolved title.

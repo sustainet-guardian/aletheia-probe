@@ -47,3 +47,15 @@ RUNTIME_MODE_ENV_BY_BACKEND: dict[str, str] = {
     "openalex_analyzer": "OPENALEX_MODE",
     "opencitations_analyzer": "OPENCITATIONS_MODE",
 }
+
+# GitHub repository whose latest release holds the acronym dataset
+DEFAULT_ACRONYM_DATASET_REPO: str = "sustainet-guardian/venue-acronyms-2026"
+
+# Resolving a bare acronym (e.g. "ICML") to one venue of the acronym dataset.
+# The venue must have at least this share of the evidence of all venues of
+# the acronym (of the queried venue type, if any) ...
+ACRONYM_MIN_EVIDENCE_SHARE: float = 0.95
+# ... and records from at least this many dataset sources.
+ACRONYM_MIN_SOURCES: int = 2
+# Factor applied to the confidence of an assessment reached via an acronym.
+ACRONYM_CONFIDENCE_FACTOR: float = 0.9

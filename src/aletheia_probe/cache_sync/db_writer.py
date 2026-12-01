@@ -15,8 +15,11 @@ from ..logging_config import get_detail_logger, get_status_logger
 from ..normalizer import venue_key
 
 
-# (normalized_name, source_id, display_name, venue_key, issn, eissn, publisher)
-JournalUpsertRow = tuple[str, int, str, str, str | None, str | None, str | None]
+# (normalized_name, source_id, display_name, venue_key, venue_acronym,
+#  issn, eissn, publisher)
+JournalUpsertRow = tuple[
+    str, int, str, str, str | None, str | None, str | None, str | None
+]
 
 # Tables whose rows belong to one journal row. The schema declares
 # ON DELETE CASCADE, but SQLite only enforces it with PRAGMA foreign_keys,
@@ -234,12 +237,14 @@ class AsyncDBWriter:
             unique_normalized_names.add(normalized_name)
             normalized_names.append(normalized_name)
 
+            key = venue_key(journal["journal_name"])
             journal_upserts.append(
                 (
                     normalized_name,
                     source_id,
                     journal["journal_name"],
-                    venue_key(journal["journal_name"]).key,
+                    key.key,
+                    key.acronym,
                     journal.get("issn"),
                     journal.get("eissn"),
                     journal.get("publisher"),
@@ -272,11 +277,12 @@ class AsyncDBWriter:
             cursor.executemany(
                 """INSERT INTO journals
                        (normalized_name, source_id, display_name, venue_key,
-                        issn, eissn, publisher)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)
+                        venue_acronym, issn, eissn, publisher)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(normalized_name, source_id) DO UPDATE SET
                        display_name = excluded.display_name,
                        venue_key = excluded.venue_key,
+                       venue_acronym = excluded.venue_acronym,
                        issn = excluded.issn,
                        eissn = excluded.eissn,
                        publisher = excluded.publisher""",

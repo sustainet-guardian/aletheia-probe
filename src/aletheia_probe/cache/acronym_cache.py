@@ -9,7 +9,8 @@ Three tables back this module:
 
 An acronym may stand for several venues; all of them are stored. The
 dataset is built with `ap-acronym` (see docs/acronym-dataset-builder.md);
-this module only stores and retrieves it.
+this module only stores and retrieves it. Which venue an input stands for
+is decided in ``aletheia_probe.acronym_resolution``.
 """
 
 import json
@@ -38,6 +39,14 @@ class AcronymVenue:
     evidence: dict[str, dict[str, int]]
     weight: int
     issns: tuple[str, ...]
+    keys: tuple[str, ...]
+
+    @property
+    def sources(self) -> tuple[str, ...]:
+        """Sources with at least one record for this venue."""
+        return tuple(
+            sorted(s for s, e in self.evidence.items() if int(e.get("records", 0)))
+        )
 
 
 def validate_dataset(data: Any) -> list[dict[str, Any]]:
@@ -88,6 +97,12 @@ class AcronymCache(CacheBase):
                     "ORDER BY issn",
                     (row["id"],),
                 )
+                issns = tuple(str(r["issn"]) for r in cursor.fetchall())
+                cursor.execute(
+                    "SELECT key FROM acronym_venue_keys WHERE venue_id = ? "
+                    "ORDER BY key",
+                    (row["id"],),
+                )
                 venues.append(
                     AcronymVenue(
                         acronym=str(row["acronym"]),
@@ -96,7 +111,8 @@ class AcronymCache(CacheBase):
                         entity_types=json.loads(row["entity_types"]),
                         evidence=json.loads(row["evidence"]),
                         weight=int(row["weight"]),
-                        issns=tuple(str(r["issn"]) for r in cursor.fetchall()),
+                        issns=issns,
+                        keys=tuple(str(r["key"]) for r in cursor.fetchall()),
                     )
                 )
             return venues
@@ -120,58 +136,6 @@ class AcronymCache(CacheBase):
             "JOIN acronym_venue_issns i ON i.venue_id = v.id WHERE i.issn = ?",
             (issn.strip(),),
         )
-
-    @staticmethod
-    def _first_of_type(
-        venues: list[AcronymVenue], entity_type: str
-    ) -> AcronymVenue | None:
-        for venue in venues:
-            if venue.entity_type == entity_type:
-                return venue
-        return None
-
-    def get_full_name_for_acronym(self, acronym: str, entity_type: str) -> str | None:
-        """Name of the venue of this type with the most evidence for an acronym."""
-        venue = self._first_of_type(self.venues_for_acronym(acronym), entity_type)
-        if venue:
-            detail_logger.debug(f"Found venue for '{acronym}' -> '{venue.name}'")
-            return venue.name
-        return None
-
-    def get_variant_match(
-        self, variant: str, entity_type: str
-    ) -> dict[str, str] | None:
-        """Venue name and acronym for a venue name of this type, or None."""
-        venue = self._first_of_type(self.venues_for_name(variant), entity_type)
-        if venue:
-            detail_logger.debug(
-                f"Found venue for name '{variant}' "
-                f"(acronym: '{venue.acronym}') -> '{venue.name}'"
-            )
-            return {"canonical": venue.name, "acronym": venue.acronym}
-        return None
-
-    def get_canonical_for_variant(self, variant: str, entity_type: str) -> str | None:
-        """Venue name for another name of the venue, or None."""
-        match = self.get_variant_match(variant, entity_type)
-        return match["canonical"] if match else None
-
-    def get_issns(self, acronym: str, entity_type: str) -> list[str]:
-        """ISSNs of the venue of this type with the most evidence."""
-        venue = self._first_of_type(self.venues_for_acronym(acronym), entity_type)
-        return list(venue.issns) if venue else []
-
-    def get_issn_match(self, issn: str) -> dict[str, str] | None:
-        """Venue name and acronym for an ISSN, or None."""
-        venues = self.venues_for_issn(issn)
-        if venues:
-            return {"canonical": venues[0].name, "acronym": venues[0].acronym}
-        return None
-
-    def get_canonical_for_issn(self, issn: str) -> str | None:
-        """Venue name for an ISSN, or None."""
-        match = self.get_issn_match(issn)
-        return match["canonical"] if match else None
 
     # ------------------------------------------------------------------ import
 

@@ -1404,11 +1404,17 @@ class TestAcronymCommands:
             assert "aletheia-acronyms" in result.output
             mock_cache.import_dataset.assert_not_called()
 
-    def test_acronym_sync_requires_repo(self, runner):
-        """There is no default dataset repository."""
-        result = runner.invoke(main, ["acronym", "sync"])
-        assert result.exit_code != 0
-        assert "--repo" in result.output
+    def test_acronym_sync_defaults_to_the_2026_dataset_repo(self, runner):
+        """Without --repo, sync uses the release of venue-acronyms-2026."""
+        with (
+            patch("aletheia_probe.cli.AcronymCache"),
+            patch(
+                "aletheia_probe.cli._get_latest_acronym_dataset_url",
+                side_effect=RuntimeError("stop"),
+            ) as mock_url,
+        ):
+            runner.invoke(main, ["acronym", "sync"])
+        mock_url.assert_called_once_with("sustainet-guardian/venue-acronyms-2026")
 
     def test_acronym_sync_downloads_and_imports(self, runner):
         """Test acronym sync downloads latest release dataset and imports it."""

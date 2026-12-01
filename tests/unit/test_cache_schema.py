@@ -146,6 +146,7 @@ class TestCacheSchema:
                 "idx_source_assessments_journal_id",
                 "idx_assessment_cache_expires",
                 "idx_article_retractions_doi",
+                "idx_journals_venue_acronym",
                 "idx_acronym_venues_acronym",
                 "idx_acronym_venue_keys_key",
                 "idx_acronym_venue_issns_issn",

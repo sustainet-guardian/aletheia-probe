@@ -161,6 +161,39 @@ class JournalCache(CacheBase):
         )
         return results
 
+    def venues_with_acronym(
+        self, acronym: str, assessment: str
+    ) -> list[dict[str, str]]:
+        """Venues of any source with this assessment whose name carries `acronym`.
+
+        The acronym is the one ``normalizer.venue_key`` separated from the
+        venue name at sync time ("... Sciences (AAAS)", "CCS '23: ...").
+
+        Args:
+            acronym: Acronym to look for (case-insensitive)
+            assessment: Assessment type of the listing (e.g. "predatory")
+
+        Returns:
+            One dict per listing with ``source``, ``name`` and ``venue_key``
+        """
+        acronym = acronym.strip()
+        if not acronym:
+            return []
+        with self.get_connection_with_row_factory() as conn:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT ds.name AS source, j.display_name AS name,
+                       COALESCE(j.venue_key, '') AS venue_key
+                FROM journals j
+                JOIN source_assessments sa ON j.id = sa.journal_id
+                JOIN data_sources ds ON sa.source_id = ds.id
+                WHERE j.venue_acronym = ? COLLATE NOCASE AND sa.assessment = ?
+                ORDER BY ds.name, j.display_name
+                """,
+                (acronym, assessment),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def _search_journals_where(
         self,
         condition: str,

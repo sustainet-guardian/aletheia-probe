@@ -128,14 +128,14 @@ class TestLookup:
         assert venues[0].evidence == {"dblp": {"records": 1, "count": 20}}
         assert venues[0].entity_types == {"conference": 20}
 
-    def test_full_name_for_acronym_of_a_type(self, loaded: AcronymCache) -> None:
-        assert loaded.get_full_name_for_acronym("CCS", "journal") == (
-            "Cell Communication and Signaling"
+    def test_venue_carries_keys_issns_and_sources(self, loaded: AcronymCache) -> None:
+        (tosn,) = loaded.venues_for_acronym("TOSN")
+        assert tosn.keys == (
+            "acm trans sens networks",
+            "acm transactions on sensor networks",
         )
-        assert loaded.get_full_name_for_acronym("CCS", "conference") == (
-            "ACM Conference on Computer and Communications Security"
-        )
-        assert loaded.get_full_name_for_acronym("NOPE", "conference") is None
+        assert tosn.issns == ("1550-4859", "1550-4867")
+        assert tosn.sources == ("dblp",)
 
     @pytest.mark.parametrize(
         "name",
@@ -148,34 +148,23 @@ class TestLookup:
         ],
     )
     def test_name_found_by_venue_key(self, loaded: AcronymCache, name: str) -> None:
-        assert loaded.get_variant_match(name, "conference") == {
-            "canonical": "ACM Conference on Computer and Communications Security",
-            "acronym": "CCS",
-        }
+        assert [(v.acronym, v.name) for v in loaded.venues_for_name(name)] == [
+            ("CCS", "ACM Conference on Computer and Communications Security")
+        ]
 
     def test_abbreviated_name_found_by_its_key(self, loaded: AcronymCache) -> None:
-        assert loaded.get_canonical_for_variant(
-            "ACM Trans. Sens. Networks", "journal"
-        ) == ("ACM Transactions on Sensor Networks")
+        assert [
+            v.name for v in loaded.venues_for_name("ACM Trans. Sens. Networks")
+        ] == ["ACM Transactions on Sensor Networks"]
 
-    def test_name_of_other_type_or_bare_acronym_not_found(
-        self, loaded: AcronymCache
-    ) -> None:
-        assert (
-            loaded.get_canonical_for_variant(
-                "ACM Transactions on Sensor Networks", "conference"
-            )
-            is None
-        )
+    def test_bare_acronym_is_no_name(self, loaded: AcronymCache) -> None:
         assert loaded.venues_for_name("TOSN") == []
 
-    def test_issns(self, loaded: AcronymCache) -> None:
-        assert loaded.get_issns("TOSN", "journal") == ["1550-4859", "1550-4867"]
-        assert loaded.get_issns("CCS", "conference") == []
-        assert loaded.get_canonical_for_issn(" 1550-4867 ") == (
+    def test_issn(self, loaded: AcronymCache) -> None:
+        assert [v.name for v in loaded.venues_for_issn(" 1550-4867 ")] == [
             "ACM Transactions on Sensor Networks"
-        )
-        assert loaded.get_issn_match("0000-0000") is None
+        ]
+        assert loaded.venues_for_issn("0000-0000") == []
 
 
 class TestStats:
