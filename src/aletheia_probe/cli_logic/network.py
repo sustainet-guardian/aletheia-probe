@@ -102,9 +102,17 @@ def _get_latest_acronym_dataset_url(repo: str) -> tuple[str, str]:
         raise ValueError("Unexpected GitHub releases response format")
 
     assets = payload.get("assets", [])
+    json_assets = sorted(
+        str(asset.get("name", ""))
+        for asset in assets
+        if str(asset.get("name", "")).endswith(".json")
+    )
+    if len(json_assets) != 1:
+        raise ValueError(
+            "Latest release must contain exactly one JSON asset (the acronym "
+            f"dataset), found: {json_assets or 'none'}"
+        )
     for asset in assets:
-        name = str(asset.get("name", ""))
-        if name.endswith(".json") and "venue-acronyms-2025-curated" in name:
-            return str(asset["browser_download_url"]), name
-
-    raise ValueError("Latest release does not contain venue-acronyms JSON asset")
+        if asset.get("name") == json_assets[0]:
+            return str(asset["browser_download_url"]), json_assets[0]
+    raise ValueError("Latest release has no downloadable acronym dataset")

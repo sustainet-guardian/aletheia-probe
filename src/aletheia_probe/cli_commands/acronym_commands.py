@@ -3,14 +3,28 @@
 
 import json
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Any
 
 import aiohttp
 import click
 
+from ..cache.acronym_cache import validate_dataset
 from ..logging_config import get_status_logger
 from .context import CoreCommandContext
+
+
+def _import(acronym_cache: Any, data: Any, dataset: str, merge: bool) -> None:
+    """Validate and import a dataset, optionally replacing the stored one."""
+    status_logger = get_status_logger()
+    entries = validate_dataset(data)
+    status_logger.info(f"Loaded {len(entries):,} acronyms from {dataset}")
+    if not merge:
+        click.confirm(
+            "This will clear existing data before importing. Continue?", abort=True
+        )
+        acronym_cache.clear_acronym_database()
+    count = acronym_cache.import_dataset(data, dataset=dataset)
+    status_logger.info(f"Successfully imported {count:,} acronym venues")
 
 
 def register_acronym_commands(main: click.Group, context: CoreCommandContext) -> None:
@@ -39,20 +53,22 @@ def register_acronym_commands(main: click.Group, context: CoreCommandContext) ->
             )
             return
 
-        status_logger.info(f"Acronyms : {stats['total_acronyms']:>8,}")
-        status_logger.info(f"Variants : {stats['total_variants']:>8,}")
-        status_logger.info(f"ISSNs    : {stats['total_issns']:>8,}")
+        status_logger.info(f"Acronyms  : {stats['total_acronyms']:>8,}")
+        status_logger.info(f"Venues    : {stats['total_venues']:>8,}")
+        status_logger.info(f"Ambiguous : {stats['ambiguous_acronyms']:>8,}")
+        status_logger.info(f"Name keys : {stats['total_keys']:>8,}")
+        status_logger.info(f"ISSNs     : {stats['total_issns']:>8,}")
+        if stats["datasets"]:
+            status_logger.info(f"Datasets  : {', '.join(stats['datasets'])}")
 
         if stats["by_entity_type"]:
             status_logger.info("")
-            status_logger.info(
-                f"{'Entity type':<16}  {'Acronyms':>9}  {'Variants':>9}  {'ISSNs':>7}"
-            )
-            status_logger.info("-" * 44)
+            status_logger.info(f"{'Venue type':<16}  {'Acronyms':>9}  {'Venues':>9}")
+            status_logger.info("-" * 38)
             for row in stats["by_entity_type"]:
                 status_logger.info(
                     f"{row['entity_type']:<16}  {row['acronyms']:>9,}"
-                    f"  {row['variants']:>9,}  {row['issns']:>7,}"
+                    f"  {row['venues']:>9,}"
                 )
 
     @acronym.command(name="import")
@@ -65,38 +81,18 @@ def register_acronym_commands(main: click.Group, context: CoreCommandContext) ->
     @click.option(
         "--source",
         default=None,
-        help="Override source label stored with each imported entry (default: 'import')",
+        help="Dataset label stored with each venue (default: the file name)",
     )
     @context.handle_cli_errors
     def import_acronyms(input_file: str, merge: bool, source: str | None) -> None:
-        """Import acronyms from a venue-acronyms-2025 pipeline JSON file."""
+        """Import an acronym dataset built with ap-acronym."""
         status_logger = get_status_logger()
         acronym_cache = context.create_acronym_cache()
 
         try:
             with open(input_file, encoding="utf-8") as f:
                 data = json.load(f)
-
-            if isinstance(data, list):
-                entries = data
-            elif isinstance(data, dict):
-                entries = data.get("acronyms", [])
-            else:
-                raise ValueError("Input file must contain a JSON list or object")
-
-            status_logger.info(f"Loaded {len(entries)} entries from {input_file}")
-
-            if not merge:
-                if click.confirm(
-                    "This will clear existing data before importing. Continue?",
-                    abort=True,
-                ):
-                    acronym_cache.clear_acronym_database()
-
-            source_file = source or Path(input_file).name
-            count = acronym_cache.import_acronyms(entries, source_file=source_file)
-
-            status_logger.info(f"Successfully imported {count} acronym entries")
+            _import(acronym_cache, data, source or Path(input_file).name, merge)
 
         except Exception as e:
             status_logger.error(f"Failed to import dataset: {e}")
@@ -105,9 +101,8 @@ def register_acronym_commands(main: click.Group, context: CoreCommandContext) ->
     @acronym.command(name="sync")
     @click.option(
         "--repo",
-        default="sustainet-guardian/venue-acronyms-2025",
-        show_default=True,
-        help="GitHub repository in owner/name format",
+        required=True,
+        help="GitHub repository (owner/name) whose latest release holds the dataset",
     )
     @click.option(
         "--merge/--no-merge",
@@ -117,11 +112,11 @@ def register_acronym_commands(main: click.Group, context: CoreCommandContext) ->
     @click.option(
         "--source",
         default=None,
-        help="Override source label stored with each imported entry",
+        help="Dataset label stored with each venue (default: the asset name)",
     )
     @context.handle_cli_errors
     def sync_acronyms(repo: str, merge: bool, source: str | None) -> None:
-        """Download latest venue-acronyms dataset from GitHub and import it."""
+        """Download the acronym dataset of a GitHub release and import it."""
         status_logger = get_status_logger()
         acronym_cache = context.create_acronym_cache()
 
@@ -137,29 +132,7 @@ def register_acronym_commands(main: click.Group, context: CoreCommandContext) ->
                 )
             )
 
-            with NamedTemporaryFile("w", suffix=".json", encoding="utf-8") as tmp_file:
-                tmp_file.write(json.dumps(payload_data))
-                tmp_file.flush()
-
-                with open(tmp_file.name, encoding="utf-8") as f:
-                    data = json.load(f)
-
-            entries = data.get("acronyms", []) if isinstance(data, dict) else data
-            if not isinstance(entries, list):
-                raise ValueError("Downloaded dataset has invalid format")
-
-            status_logger.info(f"Loaded {len(entries)} entries from latest release")
-
-            if not merge:
-                if click.confirm(
-                    "This will clear existing data before importing. Continue?",
-                    abort=True,
-                ):
-                    acronym_cache.clear_acronym_database()
-
-            source_file = source or asset_name
-            count = acronym_cache.import_acronyms(entries, source_file=source_file)
-            status_logger.info(f"Successfully imported {count} acronym entries")
+            _import(acronym_cache, payload_data, source or asset_name, merge)
 
         except aiohttp.ClientError as e:
             status_logger.error(f"Failed to download dataset: {e}")
@@ -176,9 +149,7 @@ def register_acronym_commands(main: click.Group, context: CoreCommandContext) ->
         status_logger = get_status_logger()
 
         if not confirm:
-            click.confirm(
-                "This will delete all acronym mappings. Continue?", abort=True
-            )
+            click.confirm("This will delete all acronym venues. Continue?", abort=True)
 
         acronym_cache = context.create_acronym_cache()
         count = acronym_cache.clear_acronym_database()
@@ -186,7 +157,7 @@ def register_acronym_commands(main: click.Group, context: CoreCommandContext) ->
         if count == 0:
             status_logger.info("Acronym database is already empty.")
         else:
-            status_logger.info(f"Cleared {count:,} acronym mapping(s).")
+            status_logger.info(f"Cleared {count:,} acronym venue(s).")
 
 
 __all__ = ["register_acronym_commands"]

@@ -18,13 +18,6 @@ def register_lookup_commands(main: click.Group, context: CoreCommandContext) -> 
     @lookup.command(name="journal")
     @click.argument("journal_name")
     @click.option(
-        "--confidence-min",
-        default=context.default_acronym_confidence_min,
-        show_default=True,
-        type=click.FloatRange(min=0.0, max=1.0),
-        help="Minimum acronym dataset confidence for variant candidates",
-    )
-    @click.option(
         "--format",
         "output_format",
         default="text",
@@ -40,7 +33,6 @@ def register_lookup_commands(main: click.Group, context: CoreCommandContext) -> 
     @context.handle_cli_errors
     def lookup_journal(
         journal_name: str,
-        confidence_min: float,
         output_format: str,
         online: bool,
     ) -> None:
@@ -49,19 +41,11 @@ def register_lookup_commands(main: click.Group, context: CoreCommandContext) -> 
             journal_name,
             VenueType.JOURNAL,
             output_format,
-            confidence_min,
             online=online,
         )
 
     @lookup.command(name="conference")
     @click.argument("conference_name")
-    @click.option(
-        "--confidence-min",
-        default=context.default_acronym_confidence_min,
-        show_default=True,
-        type=click.FloatRange(min=0.0, max=1.0),
-        help="Minimum acronym dataset confidence for variant candidates",
-    )
     @click.option(
         "--format",
         "output_format",
@@ -78,7 +62,6 @@ def register_lookup_commands(main: click.Group, context: CoreCommandContext) -> 
     @context.handle_cli_errors
     def lookup_conference(
         conference_name: str,
-        confidence_min: float,
         output_format: str,
         online: bool,
     ) -> None:
@@ -87,7 +70,6 @@ def register_lookup_commands(main: click.Group, context: CoreCommandContext) -> 
             conference_name,
             VenueType.CONFERENCE,
             output_format,
-            confidence_min,
             online=online,
         )
 

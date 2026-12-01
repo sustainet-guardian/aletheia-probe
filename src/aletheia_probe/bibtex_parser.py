@@ -21,7 +21,6 @@ from pybtex.database import (  # type: ignore
 from pybtex.scanner import PybtexError, PybtexSyntaxError  # type: ignore
 
 from .cache import AcronymCache
-from .constants import DEFAULT_ACRONYM_CONFIDENCE_MIN
 from .logging_config import get_detail_logger, get_status_logger
 from .models import BibtexEntry, VenueType
 
@@ -1057,11 +1056,7 @@ class BibtexParser:
 
             # Try to look up the acronym in the cache (for journals)
             acronym_cache = AcronymCache()
-            full_name = acronym_cache.get_full_name_for_acronym(
-                acronym,
-                "journal",
-                min_confidence=DEFAULT_ACRONYM_CONFIDENCE_MIN,
-            )
+            full_name = acronym_cache.get_full_name_for_acronym(acronym, "journal")
 
             if full_name:
                 # Preserve original macro acronym while appending resolved title.

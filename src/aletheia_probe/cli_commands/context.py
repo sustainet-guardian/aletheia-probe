@@ -24,7 +24,6 @@ class RunLookupCli(Protocol):
         publication_name: str,
         venue_type: Any,
         output_format: str,
-        confidence_min: float,
         online: bool = True,
     ) -> None: ...
 
@@ -40,7 +39,6 @@ class AsyncAssessPublication(Protocol):
         output_format: str,
         *,
         use_acronyms: bool,
-        confidence_min: float,
     ) -> Coroutine[Any, Any, None]: ...
 
 
@@ -70,7 +68,6 @@ class CoreCommandContext:
     """Dependency container for core command module registration."""
 
     handle_cli_errors: CliErrorDecorator
-    default_acronym_confidence_min: float
     large_sync_backends: frozenset[str]
     github_http_timeout_seconds: int
     github_allowed_hosts: set[str]

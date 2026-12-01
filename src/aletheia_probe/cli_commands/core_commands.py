@@ -23,7 +23,6 @@ from .system_commands import register_system_commands
 def register_core_commands(
     main: click.Group,
     handle_cli_errors: CliErrorDecorator,
-    default_acronym_confidence_min: float,
     large_sync_backends: frozenset[str],
     github_http_timeout_seconds: int,
     github_allowed_hosts: set[str],
@@ -50,7 +49,6 @@ def register_core_commands(
     """Register core command groups and commands."""
     context = CoreCommandContext(
         handle_cli_errors=handle_cli_errors,
-        default_acronym_confidence_min=default_acronym_confidence_min,
         large_sync_backends=large_sync_backends,
         github_http_timeout_seconds=github_http_timeout_seconds,
         github_allowed_hosts=github_allowed_hosts,

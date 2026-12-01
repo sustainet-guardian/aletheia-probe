@@ -2,8 +2,8 @@
 
 `ap-acronym` builds venue acronym datasets from open bibliographic data. It
 is installed with aletheia-probe but is a separate tool: aletheia-probe
-itself only reads a finished dataset (`aletheia-probe acronym sync` /
-`import`).
+itself only reads a finished dataset (`aletheia-probe acronym import` /
+`sync`).
 
 The sources meet only while building, never during an assessment.
 
@@ -62,6 +62,7 @@ consumer.
           "keys": ["acm conference on computer and communications security"],
           "names": ["…"],
           "entity_types": {"conference": 20},
+          "issns": [],
           "evidence": {"dblp": {"records": 1, "count": 20}}
         }
       ]
@@ -73,5 +74,5 @@ consumer.
 `count` is the number of volumes (DBLP) or sources (OpenAlex), `records`
 the number of distinct series or sources. Venues are ordered by evidence.
 
-This format is not yet read by `aletheia-probe acronym import`, which
-holds one venue per acronym and venue type.
+`aletheia-probe acronym import` reads this format and stores every venue
+with its keys, ISSNs and evidence.

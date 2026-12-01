@@ -187,14 +187,15 @@ aletheia-probe bibtex references.bib --format json
 
 ### 3. Assess by Acronym
 
-If you want to query venues by acronym, first sync the acronym dataset, then run a normal journal query with the acronym text:
-The dataset synced by this command is maintained in the [`venue-acronyms-2025`](https://github.com/sustainet-guardian/venue-acronyms-2025) repository.
+To resolve venues given by acronym, first import an acronym dataset built
+with `ap-acronym` (see [Building acronym datasets](acronym-dataset-builder.md)),
+then query with the acronym text:
 
 ```bash
-# Download and import the latest curated acronym dataset
-aletheia-probe acronym sync
+# Import an acronym dataset
+aletheia-probe acronym import acronyms.json
 
-# Assess using a journal acronym example
+# Assess using a journal acronym
 aletheia-probe journal "JMLR"
 ```
 

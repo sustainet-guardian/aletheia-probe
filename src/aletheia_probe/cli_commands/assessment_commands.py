@@ -21,13 +21,6 @@ def register_assessment_commands(
         help="Do not retry with a name from the acronym table",
     )
     @click.option(
-        "--confidence-min",
-        default=context.default_acronym_confidence_min,
-        show_default=True,
-        type=click.FloatRange(min=0.0, max=1.0),
-        help="Minimum acronym dataset confidence for that retry",
-    )
-    @click.option(
         "--format",
         "output_format",
         default="text",
@@ -38,7 +31,6 @@ def register_assessment_commands(
         journal_name: str,
         verbose: bool,
         no_acronyms: bool,
-        confidence_min: float,
         output_format: str,
     ) -> None:
         """Assess whether a journal is predatory or legitimate."""
@@ -49,7 +41,6 @@ def register_assessment_commands(
                 verbose,
                 output_format,
                 use_acronyms=not no_acronyms,
-                confidence_min=confidence_min,
             )
         )
 
@@ -62,13 +53,6 @@ def register_assessment_commands(
         help="Do not retry with a name from the acronym table",
     )
     @click.option(
-        "--confidence-min",
-        default=context.default_acronym_confidence_min,
-        show_default=True,
-        type=click.FloatRange(min=0.0, max=1.0),
-        help="Minimum acronym dataset confidence for that retry",
-    )
-    @click.option(
         "--format",
         "output_format",
         default="text",
@@ -79,7 +63,6 @@ def register_assessment_commands(
         conference_name: str,
         verbose: bool,
         no_acronyms: bool,
-        confidence_min: float,
         output_format: str,
     ) -> None:
         """Assess whether a conference is predatory or legitimate."""
@@ -90,7 +73,6 @@ def register_assessment_commands(
                 verbose,
                 output_format,
                 use_acronyms=not no_acronyms,
-                confidence_min=confidence_min,
             )
         )
 

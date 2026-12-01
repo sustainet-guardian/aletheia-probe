@@ -25,6 +25,7 @@ class Evidence:
         count: How often the source gives this pair (e.g. proceedings
             volumes). 0 for a further name of a record that is already
             counted: it only links its key to the venue.
+        issns: ISSNs the source gives for the venue.
     """
 
     acronym: str
@@ -34,6 +35,7 @@ class Evidence:
     license: str
     record: str
     count: int = 1
+    issns: tuple[str, ...] = ()
 
 
 def write_evidence(path: Path, evidence: Iterable[Evidence]) -> int:
@@ -55,6 +57,8 @@ def read_evidence(paths: Iterable[Path]) -> Iterator[Evidence]:
                 if not line.strip():
                     continue
                 try:
-                    yield Evidence(**json.loads(line))
+                    fields = json.loads(line)
+                    fields["issns"] = tuple(fields.get("issns") or ())
+                    yield Evidence(**fields)
                 except (TypeError, ValueError) as e:
                     raise ValueError(f"{path}:{line_number}: {e}") from e

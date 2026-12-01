@@ -31,7 +31,6 @@ from .cli_logic.network import (
     _get_latest_acronym_dataset_url,
 )
 from .config import get_config_manager
-from .constants import DEFAULT_ACRONYM_CONFIDENCE_MIN
 from .logging_config import get_status_logger, setup_logging
 
 
@@ -90,7 +89,6 @@ def main(ctx: click.Context, config: Path | None) -> None:
 register_core_commands(
     main=main,
     handle_cli_errors=handle_cli_errors,
-    default_acronym_confidence_min=DEFAULT_ACRONYM_CONFIDENCE_MIN,
     large_sync_backends=LARGE_SYNC_BACKENDS,
     github_http_timeout_seconds=GITHUB_HTTP_TIMEOUT_SECONDS,
     github_allowed_hosts=GITHUB_ALLOWED_HOSTS,
