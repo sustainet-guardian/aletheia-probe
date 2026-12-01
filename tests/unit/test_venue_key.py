@@ -169,3 +169,35 @@ async def test_bare_acronym_is_not_matched_by_key(synced_db: Path) -> None:
     """A bare acronym does not reach the key search."""
     result = await _backend(synced_db).query(input_normalizer.normalize("CCS"))
     assert result.status == BackendStatus.NOT_FOUND
+
+
+@pytest.mark.asyncio
+async def test_key_match_picks_the_closest_edition(tmp_path: Path) -> None:
+    """Of several editions sharing a key, the one named like the input wins."""
+    db_path = tmp_path / "cache.db"
+    init_database(db_path)
+    names = [
+        "Proceedings of the 20th International Workshop on Semantic Evaluation (2026)",
+        "Proceedings of the 10th International Workshop on Semantic Evaluation "
+        "(SemEval-2016)",
+        "Proceedings of the 11th International Workshop on Semantic Evaluation "
+        "(SemEval-2017)",
+    ]
+    journals = [
+        {
+            "journal_name": name,
+            "normalized_name": input_normalizer.normalize(name).normalized_venue.name,
+        }
+        for name in names
+    ]
+    with patch("aletheia_probe.cache_sync.db_writer.DataSourceManager") as dsm_class:
+        dsm_class.return_value = DataSourceManager(db_path)
+        AsyncDBWriter()._batch_write_journals("core_test", "legitimate", journals)
+
+    query = input_normalizer.normalize(
+        "10th International Workshop on Semantic Evaluation (SemEval-2016)"
+    )
+    result = await _backend(db_path).query(query)
+
+    assert result.status == BackendStatus.FOUND
+    assert result.data["source_data"]["journal_name"] == names[1]

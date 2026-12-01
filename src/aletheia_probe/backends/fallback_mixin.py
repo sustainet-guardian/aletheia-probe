@@ -208,10 +208,11 @@ class FallbackStrategyMixin:
         Returns:
             Raw result data if found, None if the key is empty or no match
         """
-        key = venue_key(self._original_text(query_input)).key
+        name = self._original_text(query_input)
+        key = venue_key(name).key
         if len(key) < MIN_VENUE_KEY_LENGTH:
             return None
-        return await self._search_by_venue_key(key)
+        return await self._search_by_venue_key(key, name)
 
     @code_is_used  # Called dynamically by FallbackStrategyExecutor
     async def handle_acronyms_strategy(self, query_input: QueryInput) -> Any | None:
@@ -313,13 +314,14 @@ class FallbackStrategyMixin:
         )
 
     @code_is_used  # Called by handle_venue_key_strategy
-    async def _search_by_venue_key(self, key: str) -> Any | None:
+    async def _search_by_venue_key(self, key: str, name: str) -> Any | None:
         """Search by venue key - can be overridden by backend.
 
         Backends without a venue key index find nothing with this strategy.
 
         Args:
             key: Lookup key as returned by ``normalizer.venue_key``
+            name: The input name the key was computed from
 
         Returns:
             Raw result data if found, None if no match
