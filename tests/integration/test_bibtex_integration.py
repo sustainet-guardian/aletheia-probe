@@ -68,7 +68,7 @@ class TestBibtexIntegration:
 @article{science2023,
     title={Advances in Machine Learning},
     author={Johnson, Alice},
-    journal={Science},
+    journal={Scientific Reports},
     year={2023},
     volume={380},
     pages={456--460}
@@ -129,7 +129,8 @@ class TestBibtexIntegration:
             "Should find exactly 5 total entries (4 articles + 1 book)"
         )
 
-        # Should have some legitimate journals (Nature, Science, PLOS ONE)
+        # Should have some legitimate journals (Scientific Reports and PLOS ONE
+        # are in DOAJ; Nature only in lists that need a sync, not run here)
         # This test verifies the integration of components (parser → normalizer →
         # dispatcher → assessor → formatter), NOT the correctness of individual
         # assessments. External API calls can fail, so we check >= 2 out of 3 to
@@ -231,7 +232,7 @@ class TestBibtexIntegration:
 
         # Fuzzy assertion for unpredictable external API calls
         # The assessment should recognize well-known legitimate journals
-        # (Nature, Science, PLOS ONE from our test data)
+        # (Scientific Reports and PLOS ONE from our test data are in DOAJ)
         assert result.legitimate_count >= 1, (
             "Should find at least one legitimate journal (depends on external APIs)"
         )
@@ -284,7 +285,7 @@ class TestBibtexIntegration:
 @article{valid1,
     title={Valid Entry},
     author={Valid, Author},
-    journal={Science},
+    journal={Scientific Reports},
     year={2023}
 }
 
@@ -309,7 +310,7 @@ class TestBibtexIntegration:
             # Should process all entries (including those without journals)
             assert result.total_entries == 4, "Should process all 4 BibTeX entries"
             assert result.legitimate_count >= 1, (
-                "Should recognize at least one of Science/Nature as legitimate "
+                "Should recognize Scientific Reports (DOAJ) as legitimate "
                 "despite some entries missing journal field"
             )
 
