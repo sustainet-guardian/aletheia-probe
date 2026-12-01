@@ -8,23 +8,13 @@ from urllib.parse import quote
 import aiohttp
 
 from ..backend_exceptions import BackendError, RateLimitError
-from ..confidence_utils import (
-    MatchQuality,
-    calculate_base_confidence,
-    calculate_name_similarity,
-)
-from ..constants import CONFIDENCE_THRESHOLD_HIGH
+from ..confidence_utils import MatchQuality, calculate_base_confidence
 from ..enums import AssessmentType, EvidenceType
 from ..fallback_chain import FallbackStrategy, QueryFallbackChain
 from ..fallback_executor import automatic_fallback
 from ..logging_config import get_detail_logger, get_status_logger
-from ..models import (
-    BackendResult,
-    BackendStatus,
-    NormalizedVenueInput,
-    QueryInput,
-    VenueType,
-)
+from ..models import BackendResult, BackendStatus, QueryInput
+from ..normalizer import venue_key
 from ..retry_utils import async_retry_with_backoff
 from ..updater.sources.doaj import DOAJSource
 from ..utils.dead_code import code_is_used
@@ -36,9 +26,8 @@ detail_logger = get_detail_logger()
 status_logger = get_status_logger()
 
 
-DOAJ_MIN_CONFIDENCE_THRESHOLD = 0.5
-DOAJ_WORD_SIMILARITY_THRESHOLD = 0.5
-DOAJ_ALIAS_CONTAINS_MATCH_CONFIDENCE = 0.8
+# DOAJ title search results considered per query
+DOAJ_SEARCH_PAGE_SIZE = 10
 
 
 class DOAJBackend(ApiBackendWithCache, FallbackStrategyMixin):
@@ -74,7 +63,7 @@ class DOAJBackend(ApiBackendWithCache, FallbackStrategyMixin):
         [
             FallbackStrategy.ISSN,
             FallbackStrategy.NORMALIZED_NAME,
-            FallbackStrategy.FUZZY_NAME,
+            FallbackStrategy.VENUE_KEY,
             FallbackStrategy.ALIASES,
         ]
     )
@@ -84,7 +73,7 @@ class DOAJBackend(ApiBackendWithCache, FallbackStrategyMixin):
         Strategies executed in order:
         1. ISSN - primary ISSN identifier lookup
         2. NORMALIZED_NAME - exact journal name matching
-        3. FUZZY_NAME - fuzzy journal name matching
+        3. VENUE_KEY - a title with the same edition-independent key
         4. ALIASES - try alternative journal names
 
         The @automatic_fallback decorator handles all execution logic and
@@ -144,66 +133,42 @@ class DOAJBackend(ApiBackendWithCache, FallbackStrategyMixin):
     def _calculate_match_confidence(
         self, query_input: QueryInput, bibjson: dict[str, Any]
     ) -> float:
-        """Calculate confidence score for a DOAJ match.
+        """Confidence of a DOAJ record as the queried venue.
 
-        Uses standard confidence utilities to determine match quality based on:
-        1. ISSN Match
-        2. Title Match (Exact, Substring, or Similarity)
-        3. Alias Match
+        The same matches as the cached backends count: the ISSN, the exact
+        title, an exact alias, or the same ``venue_key``. A title that only
+        contains the query, or is contained in it ("JHEP" in "JHEP
+        Reports"), is no match.
 
         Args:
             query_input: Normalized query input
             bibjson: DOAJ API result record
 
         Returns:
-            Confidence score between 0.0 and 1.0
+            Confidence score between 0.0 and 1.0 (0.0: not this venue)
         """
         normalization = query_input.normalized_venue
         issn = normalization.issn if normalization else None
         normalized_name = normalization.name if normalization else None
         aliases = normalization.aliases if normalization else []
 
-        # 1. ISSN match
-        if issn:
-            doaj_issn = bibjson.get("pissn") or bibjson.get("eissn")
-            if doaj_issn == issn:
-                return calculate_base_confidence(MatchQuality.EXACT_ISSN)
+        if issn and issn in {bibjson.get("pissn"), bibjson.get("eissn")}:
+            return calculate_base_confidence(MatchQuality.EXACT_ISSN)
 
-        # 2. Title matching
-        doaj_title = bibjson.get("title", "").lower()
-        confidence = 0.0
+        title = str(bibjson.get("title") or "")
+        doaj_title = title.lower().strip()
+        if normalized_name and doaj_title == normalized_name.lower().strip():
+            return calculate_base_confidence(MatchQuality.EXACT_NAME)
+        if any(doaj_title == alias.lower().strip() for alias in aliases):
+            return calculate_base_confidence(MatchQuality.EXACT_ALIAS)
 
-        if normalized_name:
-            query_title = normalized_name.lower()
-
-            if doaj_title == query_title:
-                confidence = calculate_base_confidence(MatchQuality.EXACT_NAME)
-            elif query_title in doaj_title or doaj_title in query_title:
-                confidence = calculate_base_confidence(MatchQuality.SUBSTRING_MATCH)
-            else:
-                # Word-based similarity
-                similarity = calculate_name_similarity(query_title, doaj_title)
-                if similarity > DOAJ_WORD_SIMILARITY_THRESHOLD:
-                    base = calculate_base_confidence(MatchQuality.WORD_SIMILARITY)
-                    # Calculate confidence graduated from base to CONFIDENCE_THRESHOLD_HIGH
-                    score = base + (similarity * (CONFIDENCE_THRESHOLD_HIGH - base))
-                    confidence = max(base, min(CONFIDENCE_THRESHOLD_HIGH, score))
-
-        # 3. Alias matching (if confidence is low)
-        if confidence < DOAJ_ALIAS_CONTAINS_MATCH_CONFIDENCE:
-            for alias in aliases:
-                alias_lower = alias.lower()
-                if alias_lower == doaj_title:
-                    confidence = max(
-                        confidence, calculate_base_confidence(MatchQuality.EXACT_ALIAS)
-                    )
-                elif alias_lower in doaj_title or doaj_title in alias_lower:
-                    confidence = max(
-                        confidence,
-                        calculate_base_confidence(MatchQuality.SUBSTRING_MATCH),
-                    )
-
-        return min(confidence, 1.0)
+        title_key = venue_key(title).key
+        names = [self._original_text(query_input), normalized_name, *aliases]
+        if title_key and any(
+            name and venue_key(name).key == title_key for name in names
+        ):
+            return calculate_base_confidence(MatchQuality.VENUE_KEY)
+        return 0.0
 
     # Strategy handler implementations for automatic fallback framework
     async def _search_by_issn(self, issn: str) -> dict[str, Any] | None:
@@ -224,71 +189,47 @@ class DOAJBackend(ApiBackendWithCache, FallbackStrategyMixin):
         result: dict[str, Any] | None = results[0] if results else None
         return result
 
+    async def _search_titles(self, text: str) -> list[dict[str, Any]]:
+        """DOAJ records whose title matches `text` in DOAJ's title search."""
+        search_query = f'title:"{text}"'
+        url = f"{self.base_url}/{quote(search_query, safe='')}"
+        data = await self._fetch_from_doaj_api(url, {"pageSize": DOAJ_SEARCH_PAGE_SIZE})
+        results: list[dict[str, Any]] = data.get("results", [])
+        return results
+
     async def _search_by_name(
         self, name: str, exact: bool = True
     ) -> dict[str, Any] | None:
-        """Search DOAJ by journal name.
+        """Search DOAJ for a journal with exactly this title.
 
         Args:
             name: Journal name to search for
-            exact: Whether to use exact matching (True) or fuzzy matching (False)
+            exact: Ignored; only exact titles match (see `_search_by_venue_key`)
 
         Returns:
-            Best matching DOAJ result if found, None if no match
+            The DOAJ record with this title, None if there is none
         """
-        search_query = f'title:"{name}"'
-        url = f"{self.base_url}/{quote(search_query, safe='')}"
-        params = {"pageSize": 10}
+        name_lower = name.lower().strip()
+        for result in await self._search_titles(name):
+            if str(result.get("bibjson", {}).get("title") or "").lower() == name_lower:
+                return result
+        return None
 
-        data = await self._fetch_from_doaj_api(url, params)
-        results = data.get("results", [])
+    async def _search_by_venue_key(self, key: str, name: str) -> dict[str, Any] | None:
+        """Search DOAJ for a journal whose title has the venue key `key`.
 
-        if not results:
-            return None
+        Args:
+            key: Lookup key as returned by ``normalizer.venue_key``
+            name: The original name the key was computed from
 
-        if exact:
-            # Filter for exact title matches
-            name_lower = name.lower()
-            for result in results:
-                bibjson = result.get("bibjson", {})
-                doaj_title = bibjson.get("title", "").lower()
-                if doaj_title == name_lower:
-                    matched_result: dict[str, Any] = result
-                    return matched_result
-            return None  # No exact match found
-        else:
-            # Fuzzy matching - return best result based on confidence
-            best_result = None
-            best_confidence = 0.0
-
-            # Create a temporary QueryInput for confidence calculation
-            temp_query = QueryInput(
-                raw_input=name,
-                normalized_venue=NormalizedVenueInput(
-                    original_text=name,
-                    name=name,
-                    acronym=None,
-                    issn=None,
-                    eissn=None,
-                    venue_type=VenueType.JOURNAL,
-                    aliases=[],
-                    input_identifiers={},
-                ),
-            )
-
-            for result in results:
-                bibjson = result.get("bibjson", {})
-                confidence = self._calculate_match_confidence(temp_query, bibjson)
-                if confidence > best_confidence:
-                    best_confidence = confidence
-                    best_result = result
-
-            # Return best result if it meets minimum threshold
-            if best_confidence >= DOAJ_MIN_CONFIDENCE_THRESHOLD:
-                final_result: dict[str, Any] | None = best_result
-                return final_result
-            else:
-                return None
+        Returns:
+            The first DOAJ record with this key, None if there is none
+        """
+        for result in await self._search_titles(key):
+            title = str(result.get("bibjson", {}).get("title") or "")
+            if venue_key(title).key == key:
+                return result
+        return None
 
     def _build_success_result_with_chain(
         self,

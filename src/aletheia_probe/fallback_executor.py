@@ -212,14 +212,11 @@ class FallbackStrategyExecutor:
             FallbackStrategy.EISSN: "handle_eissn_strategy",
             FallbackStrategy.EXACT_NAME: "handle_exact_name_strategy",
             FallbackStrategy.NORMALIZED_NAME: "handle_normalized_name_strategy",
-            FallbackStrategy.FUZZY_NAME: "handle_fuzzy_name_strategy",
             FallbackStrategy.RAW_INPUT: "handle_raw_input_strategy",
             FallbackStrategy.ALIASES: "handle_aliases_strategy",
             FallbackStrategy.EXACT_ALIASES: "handle_exact_aliases_strategy",
             FallbackStrategy.VENUE_KEY: "handle_venue_key_strategy",
             FallbackStrategy.ACRONYMS: "handle_acronyms_strategy",
-            FallbackStrategy.SUBSTRING_MATCH: "handle_substring_match_strategy",
-            FallbackStrategy.WORD_SIMILARITY: "handle_word_similarity_strategy",
         }
 
     async def execute_strategy(self, strategy: FallbackStrategy) -> Any | None:

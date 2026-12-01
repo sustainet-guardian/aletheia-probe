@@ -27,10 +27,6 @@ class FallbackStrategyMixin:
     Backends must implement:
     - _search_by_issn(issn: str) -> Any | None
     - _search_by_name(name: str, exact: bool = True) -> Any | None
-
-    Optional methods (with default implementations):
-    - _search_by_substring(name: str) -> Any | None
-    - _search_by_similarity(name: str) -> Any | None
     """
 
     def _normalized_name(self, query_input: QueryInput) -> str | None:
@@ -131,22 +127,6 @@ class FallbackStrategyMixin:
         """
         return await self.handle_normalized_name_strategy(query_input)
 
-    async def handle_fuzzy_name_strategy(self, query_input: QueryInput) -> Any | None:
-        """Default fuzzy name strategy implementation.
-
-        Searches using the normalized journal name with fuzzy matching.
-
-        Args:
-            query_input: Query input with journal name for fuzzy matching
-
-        Returns:
-            Raw result data if found, None if no normalized name or no match
-        """
-        normalized_name = self._normalized_name(query_input)
-        if normalized_name:
-            return await self._search_by_name(normalized_name, exact=False)
-        return None
-
     @code_is_used  # Called dynamically by FallbackStrategyExecutor
     async def handle_raw_input_strategy(self, query_input: QueryInput) -> Any | None:
         """Default raw input strategy implementation.
@@ -229,54 +209,6 @@ class FallbackStrategyMixin:
         """
         return None
 
-    @code_is_used  # Called dynamically by FallbackStrategyExecutor
-    async def handle_substring_match_strategy(
-        self, query_input: QueryInput
-    ) -> Any | None:
-        """Default substring matching strategy.
-
-        Uses the backend's substring search if available, otherwise falls back
-        to fuzzy name search.
-
-        Args:
-            query_input: Query input for substring matching
-
-        Returns:
-            Raw result data if found, None if no normalized name or no match
-        """
-        normalized_name = self._normalized_name(query_input)
-        if normalized_name:
-            if hasattr(self, "_search_by_substring"):
-                return await self._search_by_substring(normalized_name)
-            else:
-                # Fallback to fuzzy search if no substring method
-                return await self._search_by_name(normalized_name, exact=False)
-        return None
-
-    @code_is_used  # Called dynamically by FallbackStrategyExecutor
-    async def handle_word_similarity_strategy(
-        self, query_input: QueryInput
-    ) -> Any | None:
-        """Default word similarity strategy.
-
-        Uses the backend's similarity search if available, otherwise falls back
-        to fuzzy name search.
-
-        Args:
-            query_input: Query input for similarity matching
-
-        Returns:
-            Raw result data if found, None if no normalized name or no match
-        """
-        normalized_name = self._normalized_name(query_input)
-        if normalized_name:
-            if hasattr(self, "_search_by_similarity"):
-                return await self._search_by_similarity(normalized_name)
-            else:
-                # Fallback to fuzzy search if no similarity method
-                return await self._search_by_name(normalized_name, exact=False)
-        return None
-
     # Abstract methods that backends must implement
     @code_is_used  # Called by strategy handlers
     async def _search_by_issn(self, issn: str) -> Any | None:
@@ -327,31 +259,3 @@ class FallbackStrategyMixin:
             Raw result data if found, None if no match
         """
         return None
-
-    @code_is_used  # Called by handle_substring_match_strategy
-    async def _search_by_substring(self, name: str) -> Any | None:
-        """Search by substring - can be overridden by backend.
-
-        Default implementation falls back to fuzzy name search.
-
-        Args:
-            name: Name to search for substring matches
-
-        Returns:
-            Raw result data if found, None if no match
-        """
-        return await self._search_by_name(name, exact=False)
-
-    @code_is_used  # Called by handle_word_similarity_strategy
-    async def _search_by_similarity(self, name: str) -> Any | None:
-        """Search by similarity - can be overridden by backend.
-
-        Default implementation falls back to fuzzy name search.
-
-        Args:
-            name: Name to search for similarity matches
-
-        Returns:
-            Raw result data if found, None if no match
-        """
-        return await self._search_by_name(name, exact=False)

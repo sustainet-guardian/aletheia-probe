@@ -105,13 +105,12 @@ DOAJ's index but not yet reflected in the most recently downloaded CSV
 snapshot.  Conversely, journals removed from DOAJ since the snapshot was
 taken will still appear in the local cache until the next sync.
 
-**Matching strategy** — The remote API performs server-side fuzzy/full-text
-search and may return approximate matches for journal names it cannot find
-exactly (for example, matching "Nature" against "Nature-Nurture Journal of
-Psychology").  The local mode uses exact name and ISSN matching only, so
-it will not return such approximate hits.  This makes local mode
-**more precise** but means it may return `not_found` for queries where the
-remote API would have returned a low-confidence fuzzy match.
+**Matching strategy** — Both modes accept the same matches: the ISSN, the
+exact title, an exact alias, or the same `venue_key` (edition-independent
+key). The remote API's full-text title search may return approximate hits
+such as "Nature-Nurture Journal of Psychology" for "Nature" or "JHEP
+Reports" for "JHEP"; they are discarded, because a title that only contains
+the query, or is contained in it, names another journal.
 
 In practice, for well-formed journal names or ISSNs the two modes produce
 identical results.  Discrepancies are a sign that the remote API result was

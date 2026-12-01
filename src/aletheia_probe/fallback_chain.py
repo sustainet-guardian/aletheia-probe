@@ -14,14 +14,11 @@ class FallbackStrategy(Enum):
     EISSN = "eissn"
     EXACT_NAME = "exact_name"
     NORMALIZED_NAME = "normalized_name"
-    FUZZY_NAME = "fuzzy_name"
     RAW_INPUT = "raw_input"
     ALIASES = "aliases"
     EXACT_ALIASES = "exact_aliases"
     VENUE_KEY = "venue_key"
     ACRONYMS = "acronyms"
-    SUBSTRING_MATCH = "substring_match"
-    WORD_SIMILARITY = "word_similarity"
 
 
 class FallbackAttempt(BaseModel):

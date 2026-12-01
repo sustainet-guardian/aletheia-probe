@@ -170,15 +170,13 @@ class TestDOAJBackend:
             assert result.status == BackendStatus.ERROR
             assert "DOAJ API error: HTTP 500" in result.error_message
 
-    @pytest.mark.asyncio
-    async def test_confidence_scoring_similarity(self, backend):
-        """Test confidence scoring with similarity match."""
-        query_input = QueryInput(
-            raw_input="Journal of Computations",
-            aliases=[],
+    @staticmethod
+    def _query(name: str) -> QueryInput:
+        return QueryInput(
+            raw_input=name,
             normalized_venue=NormalizedVenueInput(
-                original_text="Journal of Computations",
-                name="journal of computations",
+                original_text=name,
+                name=name.lower(),
                 acronym=None,
                 issn=None,
                 eissn=None,
@@ -188,26 +186,62 @@ class TestDOAJBackend:
             ),
         )
 
-        # Similar but not exact title
-        mock_response_data = {
-            "results": [
-                {
-                    "bibjson": {
-                        "title": "Journal of Computation",  # Close match
-                        "pissn": "1234-5678",
-                    }
-                }
-            ]
-        }
+    @staticmethod
+    def _search_returns(titles: list[str]):
+        mock_response = AsyncMock()
+        mock_response.status = 200
+        mock_response.json = AsyncMock(
+            return_value={
+                "results": [
+                    {"bibjson": {"title": title, "eissn": f"0000-000{i}"}}
+                    for i, title in enumerate(titles)
+                ]
+            }
+        )
+        patcher = patch("aiohttp.ClientSession.get")
+        mock_get = patcher.start()
+        mock_get.return_value.__aenter__.return_value = mock_response
+        return patcher
 
-        with patch("aiohttp.ClientSession.get") as mock_get:
-            mock_response = AsyncMock()
-            mock_response.status = 200
-            mock_response.json = AsyncMock(return_value=mock_response_data)
-            mock_get.return_value.__aenter__.return_value = mock_response
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("query", "titles"),
+        [
+            # A title containing the query is another journal (#1178)
+            ("JHEP", ["JHEP Reports"]),
+            ("Nature", ["Nature-Nurture Journal of Psychology"]),
+            ("Physical Review", ["Physical Review X"]),
+            # A query containing the title as well
+            ("Journal of Computations in Biology", ["Journal of Computations"]),
+            # Similar words are no match either
+            ("Journal of Computations", ["Journal of Computation"]),
+        ],
+    )
+    async def test_title_that_only_resembles_the_query_is_not_found(
+        self, backend, query: str, titles: list[str]
+    ):
+        patcher = self._search_returns(titles)
+        try:
+            result = await backend.query(self._query(query))
+        finally:
+            patcher.stop()
+        assert result.status == BackendStatus.NOT_FOUND
 
-            result = await backend.query(query_input)
+    @pytest.mark.asyncio
+    async def test_title_with_the_same_venue_key_is_found(self, backend):
+        patcher = self._search_returns(
+            ["Proceedings of the Society for Testing", "The Society for Testing"]
+        )
+        try:
+            result = await backend.query(self._query("Society for Testing"))
+        finally:
+            patcher.stop()
+        assert result.status == BackendStatus.FOUND
+        assert result.data["doaj_title"] == "Proceedings of the Society for Testing"
+        assert result.confidence == 0.85
 
-            assert result.status == BackendStatus.FOUND
-            # Should be between similarity threshold (0.6) and high (0.95)
-            assert 0.6 <= result.confidence <= 0.95
+    def test_issn_matches_print_or_electronic(self, backend):
+        query = self._query("Anything")
+        query.normalized_venue.issn = "2589-5559"
+        bibjson = {"title": "Other", "pissn": "1111-1111", "eissn": "2589-5559"}
+        assert backend._calculate_match_confidence(query, bibjson) == 1.0

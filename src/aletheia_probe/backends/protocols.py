@@ -172,20 +172,6 @@ class FallbackStrategyHandler(Protocol):
         ...
 
     @code_is_used
-    async def handle_fuzzy_name_strategy(
-        self, query_input: "QueryInput"
-    ) -> "Any | None":
-        """Handle fuzzy name matching strategy.
-
-        Args:
-            query_input: Query input with journal name for fuzzy matching
-
-        Returns:
-            Raw result data if found, None if no match
-        """
-        ...
-
-    @code_is_used
     async def handle_raw_input_strategy(
         self, query_input: "QueryInput"
     ) -> "Any | None":
@@ -245,34 +231,6 @@ class FallbackStrategyHandler(Protocol):
 
         Args:
             query_input: Query input with potential acronyms
-
-        Returns:
-            Raw result data if found, None if no match
-        """
-        ...
-
-    @code_is_used
-    async def handle_substring_match_strategy(
-        self, query_input: "QueryInput"
-    ) -> "Any | None":
-        """Handle substring matching strategy.
-
-        Args:
-            query_input: Query input for substring matching
-
-        Returns:
-            Raw result data if found, None if no match
-        """
-        ...
-
-    @code_is_used
-    async def handle_word_similarity_strategy(
-        self, query_input: "QueryInput"
-    ) -> "Any | None":
-        """Handle word similarity matching strategy.
-
-        Args:
-            query_input: Query input for similarity matching
 
         Returns:
             Raw result data if found, None if no match
