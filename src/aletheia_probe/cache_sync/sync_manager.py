@@ -46,21 +46,20 @@ class CacheSyncManager:
         self._register_cache_cleaners()
 
     def _register_cache_cleaners(self) -> None:
-        """Register all cache cleanup functions with the registry."""
-        # Register TTL-based cache cleaners
-        assessment_cache = AssessmentCache()
-        self.cleanup_registry.register(
-            "assessment", assessment_cache.cleanup_expired_cache
-        )
+        """Register all cache cleanup functions with the registry.
 
-        retraction_cache = RetractionCache()
+        The caches are opened only when a cleanup runs: the module-level
+        `cache_sync_manager` must not create the cache database on import.
+        """
         self.cleanup_registry.register(
-            "retraction", retraction_cache.cleanup_expired_article_retractions
+            "assessment", lambda: AssessmentCache().cleanup_expired_cache()
         )
-
-        openalex_cache = OpenAlexCache()
         self.cleanup_registry.register(
-            "openalex", openalex_cache.cleanup_expired_entries
+            "retraction",
+            lambda: RetractionCache().cleanup_expired_article_retractions(),
+        )
+        self.cleanup_registry.register(
+            "openalex", lambda: OpenAlexCache().cleanup_expired_entries()
         )
 
     def _load_cache_config(self) -> _CacheConfig:
