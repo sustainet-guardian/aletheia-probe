@@ -6,7 +6,7 @@ import logging
 import pytest
 
 from aletheia_probe.cache import AcronymCache
-from aletheia_probe.normalizer import InputNormalizer, normalize_for_comparison
+from aletheia_probe.normalizer import InputNormalizer
 
 
 @pytest.fixture
