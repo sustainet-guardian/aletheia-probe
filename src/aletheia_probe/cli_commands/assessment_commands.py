@@ -18,14 +18,14 @@ def register_assessment_commands(
     @click.option(
         "--no-acronyms",
         is_flag=True,
-        help="Disable acronym/abbreviation/ISSN expansion candidates",
+        help="Do not retry with a name from the acronym table",
     )
     @click.option(
         "--confidence-min",
         default=context.default_acronym_confidence_min,
         show_default=True,
         type=click.FloatRange(min=0.0, max=1.0),
-        help="Minimum acronym dataset confidence for expansion candidates",
+        help="Minimum acronym dataset confidence for that retry",
     )
     @click.option(
         "--format",
@@ -59,14 +59,14 @@ def register_assessment_commands(
     @click.option(
         "--no-acronyms",
         is_flag=True,
-        help="Disable acronym/abbreviation/ISSN expansion candidates",
+        help="Do not retry with a name from the acronym table",
     )
     @click.option(
         "--confidence-min",
         default=context.default_acronym_confidence_min,
         show_default=True,
         type=click.FloatRange(min=0.0, max=1.0),
-        help="Minimum acronym dataset confidence for expansion candidates",
+        help="Minimum acronym dataset confidence for that retry",
     )
     @click.option(
         "--format",

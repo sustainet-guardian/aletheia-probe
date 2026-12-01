@@ -111,11 +111,21 @@ class QueryDispatcher:
         """
         self._cache_ttl_hours_override = hours
 
-    async def assess_journal(self, query_input: QueryInput) -> AssessmentResult:
+    async def assess_journal(
+        self,
+        query_input: QueryInput,
+        *,
+        use_acronyms: bool = True,
+        acronym_confidence_min: float = DEFAULT_ACRONYM_CONFIDENCE_MIN,
+    ) -> AssessmentResult:
         """Assess a journal using all enabled backends.
 
         Args:
             query_input: Normalized query input
+            use_acronyms: Whether to retry with an expansion from the acronym
+                table when the first result is not confident
+            acronym_confidence_min: Minimum acronym dataset confidence for
+                that expansion
 
         Returns:
             AssessmentResult with aggregated assessment from all backends
@@ -170,8 +180,14 @@ class QueryDispatcher:
 
         # Acronym fallback: If initial query yields no confident results and input looks
         # like an acronym with a cached expansion, retry with the expanded name
+        if not use_acronyms:
+            return assessment_result
         return await self._try_acronym_fallback(
-            assessment_result, query_input, enabled_backends, start_time
+            assessment_result,
+            query_input,
+            enabled_backends,
+            start_time,
+            acronym_confidence_min,
         )
 
     async def _normalize_for_dispatch(
@@ -651,6 +667,7 @@ class QueryDispatcher:
         query_input: QueryInput,
         enabled_backends: list[Backend],
         start_time: float,
+        min_confidence: float = DEFAULT_ACRONYM_CONFIDENCE_MIN,
     ) -> AssessmentResult:
         """Try acronym/variant/ISSN expansion fallback if initial results are not confident.
 
@@ -665,6 +682,7 @@ class QueryDispatcher:
             query_input: The original query input
             enabled_backends: List of enabled backends for re-querying
             start_time: Start time for processing time calculation
+            min_confidence: Minimum acronym dataset confidence
 
         Returns:
             Either the original assessment_result or improved result from expansion
@@ -682,7 +700,7 @@ class QueryDispatcher:
                 expanded_name = acronym_cache.get_full_name_for_acronym(
                     query_input.raw_input,
                     entity_type,
-                    min_confidence=DEFAULT_ACRONYM_CONFIDENCE_MIN,
+                    min_confidence=min_confidence,
                 )
 
             # Path 2: abbreviated variant form → JOIN against venue_acronym_variants
@@ -690,7 +708,7 @@ class QueryDispatcher:
                 expanded_name = acronym_cache.get_canonical_for_variant(
                     query_input.raw_input,
                     entity_type,
-                    min_confidence=DEFAULT_ACRONYM_CONFIDENCE_MIN,
+                    min_confidence=min_confidence,
                 )
 
             # Path 3: ISSN present in query → JOIN against venue_acronym_issns
@@ -703,7 +721,7 @@ class QueryDispatcher:
                 if issn:
                     expanded_name = acronym_cache.get_canonical_for_issn(
                         issn,
-                        min_confidence=DEFAULT_ACRONYM_CONFIDENCE_MIN,
+                        min_confidence=min_confidence,
                     )
 
             if expanded_name:
@@ -718,7 +736,7 @@ class QueryDispatcher:
                     return acronym_cache.get_full_name_for_acronym(
                         acr,
                         entity_type,
-                        min_confidence=DEFAULT_ACRONYM_CONFIDENCE_MIN,
+                        min_confidence=min_confidence,
                     )
 
                 expanded_query = input_normalizer.normalize(

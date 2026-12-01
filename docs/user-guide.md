@@ -518,9 +518,10 @@ Key behavior:
    - Mismatches are treated as hard conflicts.
    - In hard conflict cases, result is `INSUFFICIENT_DATA` and no backend assessment is accepted.
 
-3. **Conservative candidate selection**
-   - When acronym and non-acronym candidates disagree, list-backed evidence is preferred over heuristic-only evidence.
-   - If decisive conflict remains and identifier consistency cannot be proven, the tool returns `INSUFFICIENT_DATA`.
+3. **One acronym path for all commands**
+   - `journal`, `conference` and `bibtex` assess a venue string the same way.
+   - If the first result is `UNKNOWN` or not confident, the name is looked up in the acronym table (acronym, variant, then ISSN) and assessed once more with the expanded name; the more confident result is kept.
+   - `--no-acronyms` turns this retry off; `--confidence-min` sets the minimum acronym dataset confidence for it.
 
 4. **ISSN enrichment and verification**
    - Crossref/OpenAlex checks are always attempted during normalization/lookup enrichment.
@@ -531,7 +532,7 @@ Key behavior:
 **Automatic expansion** happens during assessment:
 - Input normalization checks if query looks like an acronym
 - Local database provides expansions for better matching
-- Parenthetical text like "(ICML)" automatically creates new mappings
+- The acronym table is only read; assessments never add mappings
 
 **Manual management** allows database control:
 - Pre-populate common acronyms for your field

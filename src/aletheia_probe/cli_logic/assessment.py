@@ -6,28 +6,13 @@ import sys
 from pathlib import Path
 
 from ..batch_assessor import BibtexBatchAssessor
-from ..cache import AcronymCache
 from ..constants import DEFAULT_ACRONYM_CONFIDENCE_MIN
 from ..dispatcher import query_dispatcher
 from ..logging_config import get_status_logger
 from ..models import VenueType
 from ..normalizer import input_normalizer
 from ..output_formatter import output_formatter
-from ..publication_assessment_workflow import (
-    assess_candidates as workflow_assess_candidates,
-)
-from ..publication_assessment_workflow import (
-    build_publication_candidates as workflow_build_publication_candidates,
-)
-from ..publication_assessment_workflow import (
-    finalize_publication_result as workflow_finalize_publication_result,
-)
-from ..publication_assessment_workflow import (
-    resolve_candidate_selection as workflow_resolve_candidate_selection,
-)
-from ..validation import validate_issn
 from .error_handling import handle_cli_exception
-from .network import _resolve_issn_title
 
 
 async def _async_bibtex_main(
@@ -78,64 +63,34 @@ async def _async_assess_publication(
     use_acronyms: bool = True,
     confidence_min: float = DEFAULT_ACRONYM_CONFIDENCE_MIN,
 ) -> None:
-    """Async function for assessing publications with type specification."""
+    """Assess one journal or conference name.
+
+    The name goes through the same dispatcher path as a BibTeX entry, so a
+    venue string is resolved the same way by both commands.
+    """
     status_logger = get_status_logger()
-    acronym_cache = AcronymCache()
 
     try:
-        requested_venue_type = (
+        query_input = input_normalizer.normalize(publication_name)
+        query_input.venue_type = (
             VenueType.CONFERENCE
             if publication_type == "conference"
             else VenueType.JOURNAL
         )
-        candidate_build_result = await workflow_build_publication_candidates(
-            publication_name=publication_name,
-            requested_venue_type=requested_venue_type,
-            acronym_cache=acronym_cache,
-            use_acronyms=use_acronyms,
-            confidence_min=confidence_min,
-            input_normalizer=input_normalizer,
-            resolve_issn_title=_resolve_issn_title,
-        )
-        candidates = candidate_build_result.candidates
 
         if verbose:
+            normalized = query_input.normalized_venue
             status_logger.info(f"Publication type: {publication_type}")
             status_logger.info(
-                f"Normalized input: {candidate_build_result.normalized_name}"
+                f"Normalized input: {normalized.name if normalized else None}"
             )
-            if candidate_build_result.identifiers:
-                status_logger.info(f"Identifiers: {candidate_build_result.identifiers}")
+            if normalized and normalized.input_identifiers:
+                status_logger.info(f"Identifiers: {normalized.input_identifiers}")
 
-        if use_acronyms and len(candidates) > 1:
-            status_logger.info(
-                f"Acronym workflow enabled (confidence_min={confidence_min:.2f}): "
-                f"trying {len(candidates)} candidates"
-            )
-            for label, candidate in candidates:
-                status_logger.info(f"  - {label}: {candidate.raw_input}")
-
-        assessed_candidates = await workflow_assess_candidates(
-            candidates, query_dispatcher
-        )
-        selection_result = workflow_resolve_candidate_selection(
-            assessed_candidates=assessed_candidates,
-            requested_venue_type=requested_venue_type,
-            confidence_min=confidence_min,
-            query_dispatcher=query_dispatcher,
-            input_normalizer=input_normalizer,
-            validate_issn=validate_issn,
-        )
-        result = selection_result.result
-
-        workflow_finalize_publication_result(
-            result=result,
-            publication_name=publication_name,
-            assessed_candidates=assessed_candidates,
-            selection_result=selection_result,
+        result = await query_dispatcher.assess_journal(
+            query_input,
             use_acronyms=use_acronyms,
-            issn_validation_notes=candidate_build_result.issn_validation_notes,
-            input_normalizer=input_normalizer,
+            acronym_confidence_min=confidence_min,
         )
 
         if output_format == "json":
