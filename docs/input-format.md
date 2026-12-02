@@ -112,12 +112,3 @@ own LaTeX cleanup when it reads them, as it does for BibTeX input.
 
 Entry types other than the ones above get state `unsupported_type`.
 Entries without a venue name get state `no_venue`.
-
-## Changes
-
-- Version 3: added `author`, `archiveprefix`, `eprint`, `howpublished`,
-  `isbn`, `journaltitle`, `organization`, `series` to `fields`. Reason: the
-  BibTeX path of the tool reads these fields. Version 3 has not been produced
-  before this document was written, so the list was completed in place.
-- Version 2 (no longer produced): the same files, without the BibTeX-only
-  fields listed above.
