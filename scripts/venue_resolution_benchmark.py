@@ -9,7 +9,8 @@ appears in the BibTeX entry, and its match is compared with that answer.
 Subcommands, run in this order:
 
     select     BibTeX files or JSONL entries -> test set (one line per entry)
-    reference  test set -> Crossref answers (cached, so runs are repeatable)
+    reference  test set -> Crossref answers, from a local database of a
+               Crossref public data file (fixed snapshot: repeatable)
     measure    test set + answers -> results of the current aletheia-probe
     compare    two result files -> what changed
 
@@ -20,27 +21,17 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import html
 import json
 import os
 import random
 import re
 import sys
-import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-
-CROSSREF_WORKS_URL = "https://api.crossref.org/works/"
-# Generic client name: no personal data is sent (pass --mailto to join
-# Crossref's polite pool with an address of your choice).
-USER_AGENT = "aletheia-probe-venue-benchmark/1.0"
-REQUEST_INTERVAL_SECONDS = 1.0
 
 VENUE_ENTRY_TYPES = {"article", "inproceedings", "proceedings", "incollection"}
 PREPRINT_PATTERN = re.compile(
@@ -180,54 +171,76 @@ def cmd_select(args: argparse.Namespace) -> None:
 # ------------------------------------------------------------------- reference
 
 
-def _fetch_crossref(doi: str, mailto: str | None) -> dict[str, Any] | None:
-    url = CROSSREF_WORKS_URL + urllib.parse.quote(doi, safe="/")
-    if mailto:
-        url += "?" + urllib.parse.urlencode({"mailto": mailto})
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:  # nosec B310
-            message: dict[str, Any] = json.load(response)["message"]
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            return None
-        raise
-    return {
-        "type": message.get("type"),
-        "container_title": (message.get("container-title") or [None])[0],
-        "issn": sorted(set(message.get("ISSN") or [])),
-        "isbn": sorted(set(message.get("ISBN") or [])),
-        "event_name": (message.get("event") or {}).get("name"),
-        "event_acronym": (message.get("event") or {}).get("acronym"),
-        "publisher": message.get("publisher"),
-    }
+# The answer for each DOI: its work record, plus every ISSN under which the
+# same publisher published works with the same container title as their
+# most frequent title. Journals change their ISSN ("Physical Review B" has
+# seven), and lists carry the current one while old DOIs keep the old one.
+REFERENCE_SQL = """
+SELECT w.doi, w.type, w.publisher, w.container_title[1] AS container_title,
+       ARRAY(SELECT DISTINCT unnest(coalesce(w.issn, '{}')
+                                    || coalesce(w.issn_print, '{}')
+                                    || coalesce(w.issn_electronic, '{}'))
+             ORDER BY 1) AS issn,
+       ARRAY(SELECT DISTINCT unnest(coalesce(w.isbn, '{}')) ORDER BY 1) AS isbn,
+       w.event_name, w.event_acronym,
+       ARRAY(SELECT DISTINCT t.issn
+             FROM crossref_title_variant t
+             JOIN crossref_journal_issn i ON i.issn = t.issn
+             JOIN crossref_journal j ON j.id = i.journal_id
+             WHERE t.title_type = 'container'
+               AND lower(t.title) = lower(w.container_title[1])
+               AND j.publisher = w.publisher
+               AND t.works_count = (
+                   SELECT max(t2.works_count) FROM crossref_title_variant t2
+                   WHERE t2.issn = t.issn AND t2.title_type = 'container')
+             ORDER BY 1) AS title_issns
+FROM crossref_work w
+WHERE w.doi = ANY(%s)
+"""
+REFERENCE_BATCH = 10_000
+# Connection to the local Crossref database (the variables of the
+# Crossref adapter, docs/crossref-local-platform-spec.md); unset ones fall
+# back to libpq's defaults (PGHOST, ~/.pgpass, ...).
+CROSSREF_DB_ENV = {
+    "host": "CROSSREF_PGHOST",
+    "port": "CROSSREF_PGPORT",
+    "dbname": "CROSSREF_PGDATABASE",
+    "user": "CROSSREF_PGUSER",
+    "password": "CROSSREF_PGPASSWORD",
+}
+
+
+def _crossref_answers(dois: list[str]) -> tuple[dict[str, dict[str, Any]], str]:
+    """The answers of the local Crossref database, and its snapshot."""
+    import psycopg
+    from psycopg.conninfo import make_conninfo
+    from psycopg.rows import dict_row
+
+    params = {k: os.environ[v] for k, v in CROSSREF_DB_ENV.items() if v in os.environ}
+    answers: dict[str, dict[str, Any]] = {}
+    conninfo = make_conninfo(**params)
+    with psycopg.connect(conninfo) as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SELECT release_name, snapshot_date FROM crossref_snapshot")
+        snapshot = ", ".join(f"{r['release_name']} ({r['snapshot_date']})" for r in cur)
+        for begin in range(0, len(dois), REFERENCE_BATCH):
+            cur.execute(REFERENCE_SQL, (dois[begin : begin + REFERENCE_BATCH],))
+            for row in cur:
+                doi = row.pop("doi")
+                title = row["container_title"]
+                row["container_title"] = " ".join(title.split()) if title else None
+                answers[doi] = row
+            _log(f"  {min(begin + REFERENCE_BATCH, len(dois))}/{len(dois)}")
+    return answers, snapshot
 
 
 def cmd_reference(args: argparse.Namespace) -> None:
-    """Fetch the Crossref answer for every DOI of the test set (cached)."""
-    cache_path = Path(args.cache)
-    cache: dict[str, Any] = {}
-    if cache_path.exists():
-        cache = {row["doi"]: row["crossref"] for row in _read_jsonl(cache_path)}
-
-    dois = [row["doi"] for row in _read_jsonl(Path(args.testset))]
-    missing = [doi for doi in dois if doi not in cache]
-    _log(f"{len(dois)} DOIs, {len(missing)} not cached")
-    for index, doi in enumerate(missing, start=1):
-        try:
-            cache[doi] = _fetch_crossref(doi, args.mailto)
-        except (urllib.error.URLError, TimeoutError, ValueError) as e:
-            _log(f"  {doi}: {e} (retried on the next run)")
-            continue
-        if index % 50 == 0:
-            _log(f"  {index}/{len(missing)}")
-            _write_jsonl(
-                cache_path, [{"doi": d, "crossref": c} for d, c in cache.items()]
-            )
-        time.sleep(REQUEST_INTERVAL_SECONDS)
-
-    _write_jsonl(cache_path, [{"doi": d, "crossref": c} for d, c in cache.items()])
-    _log(f"{len(cache)} answers in {cache_path}")
+    """Look up the Crossref answer for every DOI of the test set."""
+    dois = list(dict.fromkeys(row["doi"] for row in _read_jsonl(Path(args.testset))))
+    answers, snapshot = _crossref_answers(sorted({doi.lower() for doi in dois}))
+    rows = [{"doi": doi, "crossref": answers.get(doi.lower())} for doi in dois]
+    _write_jsonl(Path(args.output), rows)
+    found = sum(row["crossref"] is not None for row in rows)
+    _log(f"{found} of {len(rows)} DOIs found in {snapshot} -> {args.output}")
 
 
 # --------------------------------------------------------------------- measure
@@ -287,13 +300,10 @@ async def _assess(venue: str, venue_type: str | None) -> dict[str, Any]:
 def _judge(answer: dict[str, Any] | None, assessed: dict[str, Any]) -> str:
     """Classify one result against the Crossref answer.
 
-    correct / wrong:  decided by ISSN (journals).
+    correct / wrong:  decided by ISSN (journals): the DOI's ISSNs and the
+        other ISSNs of its journal title (``title_issns``).
     plausible / doubtful: names only (proceedings rarely have an ISSN);
         decided by word overlap with the proceedings title or event name.
-        A match whose ISSNs differ from the DOI's but whose name has the
-        same venue key as the DOI's journal title is plausible, not wrong:
-        journals change their ISSN ("Physical Review B" since 2016), and
-        lists carry the current one while old DOIs keep the old one.
     not_found: no curated list matched the venue name.
     no_reference: Crossref does not know the DOI.
     """
@@ -306,9 +316,8 @@ def _judge(answer: dict[str, Any] | None, assessed: dict[str, Any]) -> str:
     reference_issns = set(answer.get("issn") or [])
     match_issns = {issn for match in matches for issn in match["issn"]}
     if reference_issns and match_issns:
-        if reference_issns & match_issns:
-            return "correct"
-        return "plausible" if _same_title(matches, answer) else "wrong"
+        title_issns = set(answer.get("title_issns") or [])
+        return "correct" if (reference_issns | title_issns) & match_issns else "wrong"
 
     references = [answer.get("container_title"), answer.get("event_name")]
     best = max(
@@ -327,17 +336,6 @@ def _judge(answer: dict[str, Any] | None, assessed: dict[str, Any]) -> str:
         if len(words) == 1 and words[0].upper() in acronyms:
             return "plausible"
     return "doubtful"
-
-
-def _same_title(matches: list[dict[str, Any]], answer: dict[str, Any]) -> bool:
-    """True if a match has the venue key of the DOI's journal title."""
-    from aletheia_probe.normalizer import venue_key
-
-    title = html.unescape(answer.get("container_title") or "")
-    key = venue_key(title).key
-    return bool(key) and any(
-        venue_key(match["name"] or "").key == key for match in matches
-    )
 
 
 def _acronyms(text: str) -> set[str]:
@@ -452,8 +450,7 @@ def main() -> None:
 
     reference = sub.add_parser("reference", help=cmd_reference.__doc__)
     reference.add_argument("testset")
-    reference.add_argument("--cache", default="venue-reference.jsonl")
-    reference.add_argument("--mailto", help="contact address for Crossref (optional)")
+    reference.add_argument("-o", "--output", default="venue-reference.jsonl")
     reference.set_defaults(func=cmd_reference)
 
     measure = sub.add_parser("measure", help=cmd_measure.__doc__)
