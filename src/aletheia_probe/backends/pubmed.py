@@ -5,12 +5,8 @@ from typing import Any
 
 from ..enums import AssessmentType, EvidenceType
 from ..models import QueryInput
-from ..updater.sources.pubmed import PubMedNLMSource
+from ..updater.sources.pubmed import CONFIDENCE_NLM_CATALOG, PubMedNLMSource
 from .base import ConfiguredCachedBackend, get_backend_registry
-
-
-_CONFIDENCE_MEDLINE = 0.65
-_CONFIDENCE_NLM_CATALOG = 0.50
 
 
 class PubMedBackend(ConfiguredCachedBackend):
@@ -18,11 +14,11 @@ class PubMedBackend(ConfiguredCachedBackend):
 
     Uses two NCBI data sources with differentiated confidence scores:
 
-    - **MEDLINE subset** (``is_medline: True``): ``confidence = 0.65``
+    - **MEDLINE subset**: ``confidence = 0.65``
       Journals meet stricter editorial-vetting criteria (2+ years of
       peer-reviewed publishing, structured XML, content preservation).
 
-    - **NLM Catalog only** (``is_medline: False``): ``confidence = 0.50``
+    - **NLM Catalog only**: ``confidence = 0.50``
       Broader NCBI coverage without the same depth of vetting.
 
     Absence from the PubMed NLM list does **not** generate a predatory signal
@@ -43,20 +39,20 @@ class PubMedBackend(ConfiguredCachedBackend):
     def _calculate_match_confidence(
         self, query_input: QueryInput, raw_data: dict[str, Any]
     ) -> float:
-        """Return confidence based on whether the entry is in the MEDLINE subset.
+        """Return the confidence the source stored for the matched entry.
 
-        MEDLINE-indexed journals receive a higher confidence score than
-        journals found only in the broader NLM Catalog.
+        The source stores 0.65 for MEDLINE journals and 0.50 for journals
+        found only in the NLM Catalog (``assessment_confidence``).
 
         Args:
             query_input: The original query (not used for this backend).
-            raw_data: Matched journal entry dict containing ``metadata``.
+            raw_data: Matched journal entry dict.
 
         Returns:
-            ``0.65`` for MEDLINE entries, ``0.50`` for NLM-Catalog-only entries.
+            The stored confidence; the NLM Catalog confidence if none is stored.
         """
-        is_medline = raw_data.get("metadata", {}).get("is_medline", False)
-        return _CONFIDENCE_MEDLINE if is_medline else _CONFIDENCE_NLM_CATALOG
+        stored = raw_data.get("assessment_confidence")
+        return float(stored) if stored is not None else CONFIDENCE_NLM_CATALOG
 
 
 get_backend_registry().register_factory(

@@ -9,6 +9,8 @@ import pytest
 
 from aletheia_probe.enums import AssessmentType
 from aletheia_probe.updater.sources.pubmed import (
+    CONFIDENCE_MEDLINE,
+    CONFIDENCE_NLM_CATALOG,
     PubMedNLMSource,
     _build_journal_entry,
     _normalize_issn,
@@ -134,7 +136,7 @@ def test_normalize_issn_invalid_returns_none():
 
 
 def test_build_journal_entry_medline_flag():
-    """is_medline flag is stored in metadata."""
+    """MEDLINE entries carry the MEDLINE confidence."""
     record = {
         "JournalTitle": "New England Journal of Medicine",
         "ISSN (Print)": "0028-4793",
@@ -153,7 +155,7 @@ def test_build_journal_entry_medline_flag():
 
     assert entry is not None
     assert entry["journal_name"] == "New England Journal of Medicine"
-    assert entry["metadata"]["is_medline"] is True
+    assert entry["assessment_confidence"] == CONFIDENCE_MEDLINE
     assert entry["metadata"]["nlm_id"] == "0255562"
     assert entry["abbreviations"] == ["N Engl J Med"]
 
@@ -177,7 +179,7 @@ def test_build_journal_entry_abbreviations():
 
 
 def test_build_journal_entry_nlm_catalog_flag():
-    """is_medline is False for NLM-only entries."""
+    """NLM-only entries carry the lower NLM Catalog confidence."""
     record = {"JournalTitle": "Some Catalog Journal", "NlmId": "1111111"}
 
     with patch(
@@ -187,7 +189,7 @@ def test_build_journal_entry_nlm_catalog_flag():
         entry = _build_journal_entry(record, is_medline=False)
 
     assert entry is not None
-    assert entry["metadata"]["is_medline"] is False
+    assert entry["assessment_confidence"] == CONFIDENCE_NLM_CATALOG
 
 
 def test_build_journal_entry_missing_title_returns_none():
@@ -308,7 +310,7 @@ async def test_fetch_data_deduplicates_medline_from_catalog(mocked_config):
 
 @pytest.mark.asyncio
 async def test_fetch_data_medline_entries_tagged(mocked_config):
-    """MEDLINE entries have is_medline=True in metadata."""
+    """MEDLINE entries carry the MEDLINE confidence."""
     source = PubMedNLMSource()
 
     with (
@@ -328,7 +330,7 @@ async def test_fetch_data_medline_entries_tagged(mocked_config):
         entries = await source.fetch_data()
 
     for entry in entries:
-        assert entry["metadata"]["is_medline"] is True
+        assert entry["assessment_confidence"] == CONFIDENCE_MEDLINE
 
 
 @pytest.mark.asyncio

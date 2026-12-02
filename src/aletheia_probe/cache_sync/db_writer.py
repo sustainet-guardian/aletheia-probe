@@ -518,7 +518,14 @@ class AsyncDBWriter:
                 for abbreviation in journal.get("abbreviations", [])
                 if abbreviation != journal["journal_name"]
             )
-            assessment_inserts.append((journal_id, source_id, list_type, 1.0))
+            assessment_inserts.append(
+                (
+                    journal_id,
+                    source_id,
+                    list_type,
+                    journal.get("assessment_confidence", 1.0),
+                )
+            )
             url_inserts.extend(
                 [(journal_id, url) for url in self._extract_urls_from_journal(journal)]
             )
