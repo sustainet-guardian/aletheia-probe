@@ -10,7 +10,10 @@ import pytest
 from aiohttp import ClientTimeout
 
 from aletheia_probe.enums import AssessmentType, EntryType
-from aletheia_probe.updater.sources.algerian import AlgerianMinistrySource
+from aletheia_probe.updater.sources.algerian import (
+    AlgerianMinistrySource,
+    IncompleteYearError,
+)
 
 
 class TestAlgerianMinistrySource:
@@ -342,10 +345,34 @@ class TestAlgerianMinistrySource:
             mock_pdf_parser.parse_pdf_file.side_effect = Exception("PDF parsing error")
             source.pdf_parser = mock_pdf_parser
 
-            result = source._process_pdf_files(temp_dir, 2024)
+            with pytest.raises(IncompleteYearError, match="cannot read"):
+                source._process_pdf_files(temp_dir, 2024)
 
-            # Should handle error and return empty list
-            assert result == []
+    def test_process_pdf_files_pdf_without_entries(self, source):
+        """A PDF without entries makes the year incomplete (#1197)."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            year_dir = Path(temp_dir) / "2024"
+            year_dir.mkdir(parents=True)
+            (year_dir / "Liste des revues 2024.pdf").touch()
+            (year_dir / "Liste des éditeurs 2024.pdf").touch()
+
+            mock_pdf_parser = Mock()
+            mock_pdf_parser.parse_pdf_file.side_effect = [[{"name": "test"}], []]
+            source.pdf_parser = mock_pdf_parser
+
+            with pytest.raises(IncompleteYearError, match="no entries"):
+                source._process_pdf_files(temp_dir, 2024)
+
+    @pytest.mark.asyncio
+    async def test_fetch_data_incomplete_year_gives_no_list(self, source):
+        """An incomplete year gives no list and no older year (#1197)."""
+        with patch.object(
+            source,
+            "_fetch_year_data",
+            side_effect=[IncompleteYearError("cannot read x.pdf"), [{"a": 1}]],
+        ) as mock_fetch:
+            assert await source.fetch_data() == []
+        assert mock_fetch.call_count == 1
 
     def test_helper_classes_initialization(self, source):
         """Test that helper classes are properly initialized."""
