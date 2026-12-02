@@ -565,6 +565,7 @@ Key behavior:
 3. **ISSN enrichment and verification**
    - Crossref/OpenAlex checks are always attempted during normalization/lookup enrichment.
    - External API failures are non-fatal (execution continues), but unresolved ISSN mappings are not promoted to strong candidates.
+   - An ISSN resolved by name through OpenAlex is used for that assessment only and never written to the cache, so the result of an input does not depend on earlier assessments.
 
 ## Article Retraction Checking
 

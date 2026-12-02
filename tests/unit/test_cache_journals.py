@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 from aletheia_probe.cache import DataSourceManager, JournalCache
-from aletheia_probe.cache.journal_cache import OPENALEX_IDENTIFIER_SOURCE
 from aletheia_probe.cache.schema import init_database
 from aletheia_probe.data_models import JournalEntryData
 from aletheia_probe.enums import AssessmentType
@@ -388,46 +387,6 @@ class TestCacheJournalAdditional:
         )
         assert len(results) == 1
         assert results[0]["issn"] is None
-
-    def test_upsert_journal_identifiers(self, temp_cache):
-        """Test upserting resolved identifiers for future lookups."""
-        temp_cache.upsert_journal_identifiers(
-            normalized_name="nature",
-            display_name="Nature",
-            issn="0028-0836",
-            eissn="1476-4687",
-            publisher="Springer Nature",
-        )
-
-        claims = temp_cache.get_identifier_claims_by_normalized_name("nature")
-        assert claims.to_identifiers() == {"issn": "0028-0836", "eissn": "1476-4687"}
-        assert claims.issns == {"0028-0836": [OPENALEX_IDENTIFIER_SOURCE]}
-
-    def test_upsert_journal_identifiers_does_not_touch_synced_rows(self, temp_cache):
-        """OpenAlex-resolved identifiers get their own row, not a list's row."""
-        dsm = DataSourceManager(temp_cache.db_path)
-        dsm.register_data_source("watchlist", "Watchlist", "predatory")
-        add_test_journal_entry(
-            temp_cache.db_path,
-            JournalEntryData(
-                source_name="watchlist",
-                assessment=AssessmentType.PREDATORY,
-                journal_name="Nature",
-                normalized_name="nature",
-            ),
-        )
-
-        temp_cache.upsert_journal_identifiers(
-            normalized_name="nature", display_name="Nature", issn="0028-0836"
-        )
-
-        watchlist_rows = temp_cache.search_journals_by_name(
-            name="nature",
-            source_name="watchlist",
-            assessment=AssessmentType.PREDATORY.value,
-        )
-        assert len(watchlist_rows) == 1
-        assert watchlist_rows[0]["issn"] is None
 
 
 class TestCacheManagerWithJournalEntryData:

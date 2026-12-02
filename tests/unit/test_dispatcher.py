@@ -64,7 +64,6 @@ def dispatcher():
         mock_journal_cache.get_identifier_claims_by_normalized_name.return_value = (
             IdentifierClaims(normalized_name="")
         )
-        mock_journal_cache.upsert_journal_identifiers = Mock()
         mock_journal_cache_cls.return_value = mock_journal_cache
         dispatcher = QueryDispatcher()
         dispatcher.journal_cache = mock_journal_cache
@@ -805,7 +804,6 @@ class TestQueryDispatcher:
         assert enriched.normalized_venue is not None
         assert enriched.normalized_venue.issn == "0028-0836"
         assert enriched.normalized_venue.eissn == "1476-4687"
-        dispatcher.journal_cache.upsert_journal_identifiers.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_enrich_query_identifiers_skips_conflicting_claims(self, dispatcher):
@@ -835,7 +833,6 @@ class TestQueryDispatcher:
         assert enriched.normalized_venue.issn is None
         assert enriched.normalized_venue.eissn is None
         resolver.assert_not_called()
-        dispatcher.journal_cache.upsert_journal_identifiers.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_resolve_identifiers_with_client_missing_bulk_name_search(

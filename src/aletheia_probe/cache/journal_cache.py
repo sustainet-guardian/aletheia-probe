@@ -5,18 +5,13 @@ import sqlite3
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..enums import AssessmentType, NameType
 from ..logging_config import get_detail_logger, get_status_logger
-from ..normalizer import venue_key
 from ..validation import normalize_issn
 from .base import CacheBase
 
 
 detail_logger = get_detail_logger()
 status_logger = get_status_logger()
-
-# Data source owning identifier rows resolved at query time via OpenAlex.
-OPENALEX_IDENTIFIER_SOURCE = "identifier_enrichment_openalex"
 
 
 def _format_identifier_claims(claims: dict[str, list[str]]) -> str:
@@ -453,100 +448,3 @@ class JournalCache(CacheBase):
                 f"'{target}' ({consistency}) - {claims.describe()}"
             )
         return claims
-
-    def upsert_journal_identifiers(
-        self,
-        normalized_name: str,
-        display_name: str,
-        issn: str | None = None,
-        eissn: str | None = None,
-        publisher: str | None = None,
-    ) -> None:
-        """Insert or update journal ISSN/eISSN metadata for future lookups.
-
-        The row is owned by the dedicated ``OPENALEX_IDENTIFIER_SOURCE`` data
-        source, so resolved identifiers never overwrite or get attributed to
-        the claims of any synced list.
-
-        Args:
-            normalized_name: Exact normalized venue name
-            display_name: Human-readable venue title
-            issn: Print ISSN, if available
-            eissn: Electronic ISSN, if available
-            publisher: Publisher/org name, if available
-        """
-        normalized = normalized_name.strip().lower()
-        if not normalized:
-            return
-
-        display = display_name.strip() or normalized_name.strip()
-        if not display:
-            return
-
-        with self.get_connection() as conn:
-            source_id = self._ensure_openalex_identifier_source(conn)
-            conn.execute(
-                """
-                INSERT INTO journals (
-                    normalized_name, source_id, display_name, issn, eissn,
-                    publisher, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-                ON CONFLICT(normalized_name, source_id) DO UPDATE SET
-                    display_name = COALESCE(NULLIF(excluded.display_name, ''), journals.display_name),
-                    issn = COALESCE(NULLIF(excluded.issn, ''), journals.issn),
-                    eissn = COALESCE(NULLIF(excluded.eissn, ''), journals.eissn),
-                    publisher = COALESCE(NULLIF(excluded.publisher, ''), journals.publisher),
-                    updated_at = CURRENT_TIMESTAMP
-                """,
-                (normalized, source_id, display, issn, eissn, publisher),
-            )
-
-            # Preserve exact display name as an alias for future matching.
-            journal_id_cursor = conn.execute(
-                "SELECT id FROM journals WHERE normalized_name = ? AND source_id = ?",
-                (normalized, source_id),
-            )
-            journal_row = journal_id_cursor.fetchone()
-            if journal_row:
-                journal_id = int(journal_row[0])
-                conn.execute(
-                    """
-                    INSERT OR IGNORE INTO journal_names
-                    (journal_id, name, name_type, venue_key, source_name)
-                    VALUES (?, ?, ?, ?, ?)
-                    """,
-                    (
-                        journal_id,
-                        display,
-                        NameType.ALIAS.value,
-                        venue_key(display).key,
-                        OPENALEX_IDENTIFIER_SOURCE,
-                    ),
-                )
-
-    def _ensure_openalex_identifier_source(self, conn: sqlite3.Connection) -> int:
-        """Register the OpenAlex identifier source if needed and return its ID.
-
-        Args:
-            conn: Open database connection
-
-        Returns:
-            Database ID of the OpenAlex identifier data source
-        """
-        conn.execute(
-            """
-            INSERT INTO data_sources (name, display_name, source_type)
-            VALUES (?, ?, ?)
-            ON CONFLICT(name) DO NOTHING
-            """,
-            (
-                OPENALEX_IDENTIFIER_SOURCE,
-                "OpenAlex identifier enrichment",
-                AssessmentType.UNKNOWN.value,
-            ),
-        )
-        row = conn.execute(
-            "SELECT id FROM data_sources WHERE name = ?",
-            (OPENALEX_IDENTIFIER_SOURCE,),
-        ).fetchone()
-        return int(row[0])

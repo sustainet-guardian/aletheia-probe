@@ -350,13 +350,8 @@ class QueryDispatcher:
         if not identifiers_update:
             return query_input
 
-        self.journal_cache.upsert_journal_identifiers(
-            normalized_name=normalized_name,
-            display_name=resolved.get("display_name") or query_input.raw_input,
-            issn=identifiers_update.get("issn"),
-            eissn=identifiers_update.get("eissn"),
-            publisher=resolved.get("publisher"),
-        )
+        # Used for this query only: storing it would make later assessments
+        # depend on which ones ran before on this machine
         self.status_logger.info(
             f"Resolved ISSN via OpenAlex for '{query_input.raw_input}': {identifiers_update}"
         )
@@ -418,11 +413,6 @@ class QueryDispatcher:
             result["issn"] = resolved[0]
         if resolved[1]:
             result["eissn"] = resolved[1]
-        if display_name:
-            result["display_name"] = display_name
-        publisher = source.get("host_organization_name")
-        if publisher:
-            result["publisher"] = str(publisher)
         return result
 
     def _select_exact_identifier_source(
