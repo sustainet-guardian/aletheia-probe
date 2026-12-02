@@ -41,7 +41,7 @@ Every line has a `schema_version` field. The current value is `"4"`.
 | `schema_version` | string | `"4"` |
 | `arxiv_id` | string | Identifier of the submission, e.g. `2601.23279`. For a PDF-only member the identifier has no `.pdf` suffix. |
 | `source_archive` | string | Name of the tar archive that contains the submission |
-| `source_member` | string | Name of the member file of the submission, e.g. `2601.23279.gz`, or `2601.00001.pdf.gz` for a PDF-only member |
+| `source_member` | string | Name of the member file of the submission, e.g. `2601.23279.gz`, or `2601.00001.pdf` for a PDF-only member (the archive member is not gzipped) |
 | `source_member_sha256` | string | SHA-256 of the member file as it is in the archive |
 | `main_tex` | string or null | Main TeX file, or `null` |
 | `main_tex_candidates` | list of strings | All TeX files with `\begin{document}` |
