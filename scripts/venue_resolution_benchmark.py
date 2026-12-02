@@ -22,6 +22,7 @@ import argparse
 import asyncio
 import html
 import json
+import os
 import random
 import re
 import sys
@@ -380,8 +381,10 @@ def _use_cached_backends_only() -> None:
 
     Disables the API backends and the dispatcher's ISSN lookup by name in
     OpenAlex, whose answers would also be written to the cache and change
-    later runs.
+    later runs. The `doaj` backend queries the synced DOAJ data instead of
+    the DOAJ API (`DOAJ_MODE=local`).
     """
+    os.environ["DOAJ_MODE"] = "local"
     from aletheia_probe.backends.base import ApiBackendWithCache
     from aletheia_probe.dispatcher import query_dispatcher
 
