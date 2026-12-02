@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Reader for normalized bibliography records (JSON Lines, schema version 3).
+"""Reader for normalized bibliography records (JSON Lines, schema version 4).
 
 The format is described in ``docs/input-format.md``. Each line of
 ``entries.jsonl`` is turned into a pybtex ``Entry`` and classified by the same
@@ -18,7 +18,7 @@ from .bibtex_parser import BibtexParser
 from .models import BibtexEntry
 
 
-SUPPORTED_SCHEMA_VERSIONS: frozenset[str] = frozenset({"3"})
+SUPPORTED_SCHEMA_VERSIONS: frozenset[str] = frozenset({"4"})
 ENTRIES_FILE_NAME = "entries.jsonl"
 SUBMISSIONS_FILE_NAME = "submissions.jsonl"
 

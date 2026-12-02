@@ -134,7 +134,7 @@ async def test_unknown_schema_version_stops_the_run(tmp_path: Path) -> None:
     _write_input(input_dir)
     write_jsonl(
         input_dir / "submissions.jsonl",
-        [make_submission("2601.00001") | {"schema_version": "4"}],
+        [make_submission("2601.00001") | {"schema_version": "5"}],
     )
 
     with pytest.raises(SystemExit) as exit_info:
