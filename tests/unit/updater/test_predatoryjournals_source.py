@@ -105,7 +105,7 @@ class TestPredatoryJournalsSource:
 
     @pytest.mark.asyncio
     async def test_fetch_data_journals_error(self, source):
-        """Test fetch_data when journal fetch fails."""
+        """A failed journals sheet gives no list, not the publishers alone (#1196)."""
         mock_publishers = [
             {"journal_name": "Test Publisher 1", "normalized_name": "test publisher 1"}
         ]
@@ -121,8 +121,8 @@ class TestPredatoryJournalsSource:
 
                 result = await source.fetch_data()
 
-                assert len(result) == 1
-                assert mock_fetch.call_count == 2
+                assert result == []
+                assert mock_fetch.call_count == 1
 
     @pytest.mark.asyncio
     async def test_fetch_data_both_sources_fail(self, source):
@@ -138,7 +138,15 @@ class TestPredatoryJournalsSource:
                 result = await source.fetch_data()
 
                 assert len(result) == 0
-                assert mock_fetch.call_count == 2
+                assert mock_fetch.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_fetch_data_empty_sheet_gives_no_list(self, source):
+        """A sheet without entries gives no list (#1196)."""
+        journals = [{"journal_name": "Test Journal", "normalized_name": "test"}]
+        with patch.object(source, "_fetch_google_sheet") as mock_fetch:
+            mock_fetch.side_effect = [journals, []]
+            assert await source.fetch_data() == []
 
     @pytest.mark.asyncio
     async def test_fetch_google_sheet_success(self, source):
@@ -177,12 +185,13 @@ class TestPredatoryJournalsSource:
         """Test _fetch_google_sheet when no URL is discovered."""
         mock_session = Mock()
 
-        with patch.object(source, "_discover_sheet_url", return_value=None):
-            result = await source._fetch_google_sheet(
+        with (
+            patch.object(source, "_discover_sheet_url", return_value=None),
+            pytest.raises(ValueError, match="no journals sheet URL"),
+        ):
+            await source._fetch_google_sheet(
                 mock_session, "journals", "https://example.com"
             )
-
-            assert result == []
 
     @pytest.mark.asyncio
     async def test_fetch_google_sheet_http_error(self, source):
@@ -202,11 +211,10 @@ class TestPredatoryJournalsSource:
             mock_context_manager.__aexit__ = AsyncMock(return_value=None)
             mock_session.get = Mock(return_value=mock_context_manager)
 
-            result = await source._fetch_google_sheet(
-                mock_session, "journals", "https://example.com"
-            )
-
-            assert result == []
+            with pytest.raises(ValueError, match="HTTP 404"):
+                await source._fetch_google_sheet(
+                    mock_session, "journals", "https://example.com"
+                )
 
     @pytest.mark.asyncio
     async def test_fetch_google_sheet_timeout(self, source):
@@ -216,11 +224,10 @@ class TestPredatoryJournalsSource:
         with patch.object(
             source, "_discover_sheet_url", side_effect=asyncio.TimeoutError()
         ):
-            result = await source._fetch_google_sheet(
-                mock_session, "journals", "https://example.com"
-            )
-
-            assert result == []
+            with pytest.raises(asyncio.TimeoutError):
+                await source._fetch_google_sheet(
+                    mock_session, "journals", "https://example.com"
+                )
 
     @pytest.mark.asyncio
     async def test_fetch_google_sheet_exception(self, source):
@@ -230,11 +237,10 @@ class TestPredatoryJournalsSource:
         with patch.object(
             source, "_discover_sheet_url", side_effect=ClientError("Network error")
         ):
-            result = await source._fetch_google_sheet(
-                mock_session, "journals", "https://example.com"
-            )
-
-            assert result == []
+            with pytest.raises(ClientError):
+                await source._fetch_google_sheet(
+                    mock_session, "journals", "https://example.com"
+                )
 
     @pytest.mark.asyncio
     async def test_discover_sheet_url_success(self, source):
