@@ -40,7 +40,7 @@ _CITE_RE = re.compile(
     rf"\\(?:{_CITE_COMMANDS})\*?(?:\s*\[[^\]]*\]){{0,2}}\s*\{{([^{{}}]*)\}}"
 )
 _NOCITE_RE = re.compile(r"\\nocite\s*\{([^{}]*)\}")
-_INPUT_RE = re.compile(r"\\(?:input|include)\s*\{([^{}]+)\}")
+_INPUT_RE = re.compile(r"\\(?:input|include|subfile)\s*\{([^{}]+)\}")
 _BEGIN_DOC = "\\begin{document}"
 _TITLE_START = re.compile(r"\\title\s*(?:\[[^\]]*\]\s*)?\{")
 
@@ -126,17 +126,31 @@ def plain_title(title: str | None) -> str | None:
     return text or None
 
 
-def _resolve_input(name: str, members: list[str]) -> str | None:
-    """Find the member file that an \\input name refers to."""
-    wanted = name.strip().removeprefix("./")
-    candidates = {wanted, wanted + ".tex"} if not wanted.endswith(".tex") else {wanted}
+def _match_input(candidates: set[str], members: list[str], fold: bool) -> str | None:
     for member in members:
         normalized = member.removeprefix("./")
+        if fold:
+            normalized = normalized.lower()
         if normalized in candidates or any(
             normalized.endswith("/" + c) for c in candidates
         ):
             return member
     return None
+
+
+def _resolve_input(name: str, members: list[str]) -> str | None:
+    """Find the member file that an \\input, \\include or \\subfile name refers to.
+
+    An exact match is preferred. If there is none, the match ignores case,
+    because a name such as chapter1 may refer to Chapter1.tex.
+    """
+    wanted = name.strip().removeprefix("./")
+    candidates = {wanted, wanted + ".tex"} if not wanted.endswith(".tex") else {wanted}
+    exact = _match_input(candidates, members, fold=False)
+    if exact is not None:
+        return exact
+    folded = {c.lower() for c in candidates}
+    return _match_input(folded, members, fold=True)
 
 
 def analyze(files: dict[str, str]) -> TexAnalysis:

@@ -71,6 +71,15 @@ def test_source_hash_is_stable() -> None:
         ("Tilde~here", "Tilde here"),
         ("  spaced   out  ", "spaced out"),
         ("50\\% of \\$5", "50% of $5"),
+        ('Zeitschrift f\\"ur Naturforschung c', "Zeitschrift für Naturforschung c"),
+        ("Contadur\\'\\ia y administraci\\'on", "Contaduría y administración"),
+        ("Fran\\c{c}ois", "François"),
+        ('\\"{O}zt\\"urk', "Öztürk"),
+        ("M\\o{}ller", "Møller"),
+        ("{\\ss}ure", "ßure"),
+        ("\\'{E}cole", "École"),
+        ('Na\\"{\\i}ve', "Naïve"),
+        ("\\usepackage x", "\\usepackage x"),
     ],
 )
 def test_clean_latex(raw: str, expected: str) -> None:

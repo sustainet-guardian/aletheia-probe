@@ -11,6 +11,7 @@ A file that cannot be parsed raises an error. It is never skipped silently.
 from __future__ import annotations
 
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -37,18 +38,74 @@ _FIELDS = (
 
 _ESCAPES = {"\\&": "&", "\\%": "%", "\\_": "_", "\\$": "$", "\\#": "#"}
 
+# Accent commands: symbol accents (\"u) and letter accents (\v{s}, \c c).
+_SYMBOL_ACCENTS = {
+    '"': "\u0308",
+    "'": "\u0301",
+    "`": "\u0300",
+    "^": "\u0302",
+    "~": "\u0303",
+    "=": "\u0304",
+    ".": "\u0307",
+}
+_LETTER_ACCENTS = {
+    "u": "\u0306",
+    "v": "\u030c",
+    "H": "\u030b",
+    "c": "\u0327",
+    "k": "\u0328",
+    "r": "\u030a",
+    "d": "\u0323",
+    "b": "\u0331",
+}
+_ACCENT_RE = re.compile(
+    r"\\(?:(?P<sym>[\"'`^~=.])|(?P<let>[uvHckrdb])(?=[\s{]))"
+    r"\s*(?:\{\s*(?P<braced>\\[ij]|\\?[A-Za-z])\s*\}|(?P<bare>\\[ij]|[A-Za-z]))"
+)
+# Letters without an accent: \ss, \o, \ae and so on.
+_SPECIAL_LETTERS = {
+    "ss": "ß",
+    "o": "ø",
+    "O": "Ø",
+    "ae": "æ",
+    "AE": "Æ",
+    "oe": "œ",
+    "OE": "Œ",
+    "aa": "å",
+    "AA": "Å",
+    "l": "ł",
+    "L": "Ł",
+}
+_SPECIAL_RE = re.compile(r"\\(" + "|".join(_SPECIAL_LETTERS) + r")(?![A-Za-z])")
+
+
+def _accented(match: re.Match[str]) -> str:
+    base = match.group("braced") or match.group("bare")
+    base = {"\\i": "i", "\\j": "j"}.get(base, base)
+    if len(base) != 1:
+        return match.group(0)
+    accent = (
+        _SYMBOL_ACCENTS.get(match.group("sym") or "")
+        or _LETTER_ACCENTS[match.group("let")]
+    )
+    return unicodedata.normalize("NFC", base + accent)
+
 
 def clean_latex(value: str) -> str:
-    """Remove braces and simple escapes from a BibTeX field value.
+    """Remove LaTeX markup that has a plain-text form, and braces.
+
+    Accent commands (for example \\"u, \\'\\i, \\c{c}) become the accented
+    letter. Special letters (\\ss, \\o, \\ae) and simple escapes (\\&, \\%) are
+    replaced. Other macros are left as they are.
 
     Args:
         value: The raw field value as written in the file.
 
     Returns:
-        The value without braces, with simple escapes replaced and whitespace
-        collapsed.
+        The cleaned value with whitespace collapsed.
     """
-    text = value
+    text = _ACCENT_RE.sub(_accented, value)
+    text = _SPECIAL_RE.sub(lambda m: _SPECIAL_LETTERS[m.group(1)], text)
     for escaped, plain in _ESCAPES.items():
         text = text.replace(escaped, plain)
     text = text.replace("~", " ").replace("{", "").replace("}", "")
@@ -67,7 +124,7 @@ def _authors(entry: Any) -> str | None:
     persons = entry.persons.get("author")
     if not persons:
         return None
-    return " and ".join(str(person) for person in persons)
+    return " and ".join(str(person) for person in persons) or None
 
 
 def _entry_from_bibtex(entry: Any, key: str, source_file: str, sha: str) -> Entry:

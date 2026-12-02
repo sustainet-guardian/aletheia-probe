@@ -24,6 +24,10 @@ status_logger = get_status_logger()
 ALGERIAN_MINISTRY_TIMEOUT = 300
 
 
+class IncompleteYearError(Exception):
+    """A year's archive exists, but one of its lists could not be read."""
+
+
 class AlgerianMinistrySource(DataSource):
     """Data source for Algerian Ministry of Higher Education predatory journal lists."""
 
@@ -101,6 +105,14 @@ class AlgerianMinistrySource(DataSource):
                         f"    {self.get_name()}: Retrieved {len(journals)} journals from {year}"
                     )
                     break  # Stop after first successful year
+            except IncompleteYearError as e:
+                # The year exists: an older year's list would replace the
+                # current one, and a part of it would be taken for all of it
+                status_logger.error(
+                    f"    {self.get_name()}: {describe_exception(e)}; "
+                    "the cached list is kept"
+                )
+                return []
             except Exception as e:
                 status_logger.warning(
                     f"    {self.get_name()}: Failed to fetch data for {year}: {describe_exception(e)}"
@@ -229,30 +241,33 @@ class AlgerianMinistrySource(DataSource):
 
         for pattern in target_patterns:
             for pdf_file in year_dir.glob(pattern):
+                detail_logger.info(f"Processing PDF: {pdf_file.name}")
+
+                # Determine entry type based on filename
+                entry_type = (
+                    EntryType.JOURNAL
+                    if (
+                        "revues" in pdf_file.name.lower()
+                        or "actualisation" in pdf_file.name.lower()
+                    )
+                    else EntryType.PUBLISHER
+                )
+
+                # The year's list is complete only with every PDF
                 try:
-                    detail_logger.info(f"Processing PDF: {pdf_file.name}")
-
-                    # Determine entry type based on filename
-                    entry_type = (
-                        EntryType.JOURNAL
-                        if (
-                            "revues" in pdf_file.name.lower()
-                            or "actualisation" in pdf_file.name.lower()
-                        )
-                        else EntryType.PUBLISHER
-                    )
-
                     entries = self.pdf_parser.parse_pdf_file(pdf_file, year, entry_type)
-                    all_entries.extend(entries)
-                    detail_logger.info(
-                        f"Extracted {len(entries)} {entry_type.value}s from {pdf_file.name}"
-                    )
                 except Exception as e:
-                    detail_logger.error(
-                        f"Error processing PDF {pdf_file}: {describe_exception(e)}"
+                    raise IncompleteYearError(
+                        f"cannot read {pdf_file.name} of {year}: "
+                        f"{describe_exception(e)}"
+                    ) from e
+                if not entries:
+                    raise IncompleteYearError(
+                        f"no entries in {pdf_file.name} of {year}"
                     )
-                    status_logger.error(
-                        f"    {self.get_name()}: Error processing PDF {pdf_file.name} - {describe_exception(e)}"
-                    )
+                all_entries.extend(entries)
+                detail_logger.info(
+                    f"Extracted {len(entries)} {entry_type.value}s from {pdf_file.name}"
+                )
 
         return all_entries
