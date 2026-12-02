@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import html
 import json
 import random
 import re
@@ -288,6 +289,10 @@ def _judge(answer: dict[str, Any] | None, assessed: dict[str, Any]) -> str:
     correct / wrong:  decided by ISSN (journals).
     plausible / doubtful: names only (proceedings rarely have an ISSN);
         decided by word overlap with the proceedings title or event name.
+        A match whose ISSNs differ from the DOI's but whose name has the
+        same venue key as the DOI's journal title is plausible, not wrong:
+        journals change their ISSN ("Physical Review B" since 2016), and
+        lists carry the current one while old DOIs keep the old one.
     not_found: no curated list matched the venue name.
     no_reference: Crossref does not know the DOI.
     """
@@ -300,7 +305,9 @@ def _judge(answer: dict[str, Any] | None, assessed: dict[str, Any]) -> str:
     reference_issns = set(answer.get("issn") or [])
     match_issns = {issn for match in matches for issn in match["issn"]}
     if reference_issns and match_issns:
-        return "correct" if reference_issns & match_issns else "wrong"
+        if reference_issns & match_issns:
+            return "correct"
+        return "plausible" if _same_title(matches, answer) else "wrong"
 
     references = [answer.get("container_title"), answer.get("event_name")]
     best = max(
@@ -319,6 +326,17 @@ def _judge(answer: dict[str, Any] | None, assessed: dict[str, Any]) -> str:
         if len(words) == 1 and words[0].upper() in acronyms:
             return "plausible"
     return "doubtful"
+
+
+def _same_title(matches: list[dict[str, Any]], answer: dict[str, Any]) -> bool:
+    """True if a match has the venue key of the DOI's journal title."""
+    from aletheia_probe.normalizer import venue_key
+
+    title = html.unescape(answer.get("container_title") or "")
+    key = venue_key(title).key
+    return bool(key) and any(
+        venue_key(match["name"] or "").key == key for match in matches
+    )
 
 
 def _acronyms(text: str) -> set[str]:
