@@ -65,7 +65,7 @@ is given only the venue name and its match is compared with that answer.
 
 ```bash
 python scripts/venue_resolution_benchmark.py select CORPUS_DIR -o testset.jsonl --limit 1000
-python scripts/venue_resolution_benchmark.py reference testset.jsonl --cache reference.jsonl
+python scripts/venue_resolution_benchmark.py reference testset.jsonl -o reference.jsonl
 python scripts/venue_resolution_benchmark.py measure testset.jsonl --reference reference.jsonl -o results.jsonl
 python scripts/venue_resolution_benchmark.py compare results-before.jsonl results-after.jsonl -v
 ```
@@ -73,17 +73,25 @@ python scripts/venue_resolution_benchmark.py compare results-before.jsonl result
 - `select` reads `.bib` files (and `aletheia_refparse` JSONL) and keeps one
   entry with a DOI per distinct venue string, the most frequent first;
   preprints are skipped. Deterministic for the same input and `--seed`.
-- `reference` caches the Crossref answers, so later runs need no network.
+- `reference` looks up each DOI in a local PostgreSQL database of a Crossref
+  public data file (tables `crossref_work`, `crossref_title_variant`,
+  `crossref_journal`), so the answers come from one fixed snapshot. It needs
+  `psycopg` (`pip install "psycopg[binary]"`) and connects with
+  `CROSSREF_PGHOST`, `CROSSREF_PGPORT`, `CROSSREF_PGDATABASE`,
+  `CROSSREF_PGUSER` and `CROSSREF_PGPASSWORD`; unset ones fall back to
+  libpq's defaults. Besides the DOI's ISSNs, each answer lists the other
+  ISSNs of its journal title (`title_issns`): those under which the same
+  publisher published works whose most frequent container title is the same
+  (Physical Review B has seven, from 1970 to today).
 - `measure` runs the BibTeX venue name through the dispatcher. By default
   the live API backends and the OpenAlex ISSN lookup are skipped, and `doaj`
   answers from the synced DOAJ data (`DOAJ_MODE=local`): fast and
   repeatable. `--with-api` includes the API backends and the DOAJ API.
-- Judgements: `correct`/`wrong` by ISSN; `plausible`/`doubtful` by name for
-  proceedings without ISSN (word overlap with the proceedings title or event
-  name, or the event acronym); `not_found`; `no_reference` (DOI unknown to
-  Crossref). A match with other ISSNs than the DOI but the same `venue_key`
-  as the DOI's journal title is `plausible`, not `wrong` (the journal
-  changed its ISSN, e.g. Physical Review B in 2016).
+- Judgements: `correct`/`wrong` by ISSN (the DOI's and its title's, so a
+  journal that changed its ISSN is still `correct`); `plausible`/`doubtful`
+  by name for proceedings without ISSN (word overlap with the proceedings
+  title or event name, or the event acronym); `not_found`; `no_reference`
+  (DOI not in the Crossref snapshot).
 
 ## Notes
 

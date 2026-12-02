@@ -30,15 +30,17 @@ def match(name: str, *issns: str) -> dict[str, Any]:
         # Same ISSN
         ([match("Physical Review B", "1098-0121")], "correct"),
         # Current ISSN of the same journal: the DOI predates the change (#1179)
-        ([match("Physical Review B", "2469-9950", "2469-9969")], "plausible"),
-        # Other ISSN and another title
+        ([match("Physical Review B", "2469-9950", "2469-9969")], "correct"),
+        # Other ISSN, even with the same title
+        ([match("Physical Review B", "2160-3308")], "wrong"),
         ([match("Physical Review X", "2160-3308")], "wrong"),
         ([], "not_found"),
     ],
 )
-def test_issn_and_title(matches: list[dict[str, Any]], judgement: str) -> None:
+def test_issn(matches: list[dict[str, Any]], judgement: str) -> None:
     answer = {
         "issn": ["1098-0121", "1550-235X"],
+        "title_issns": ["1098-0121", "1550-235X", "2469-9950", "2469-9969"],
         "container_title": "Physical Review B",
     }
     assert judge(answer, {"matches": matches}) == judgement
