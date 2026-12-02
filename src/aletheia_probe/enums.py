@@ -68,10 +68,11 @@ class UpdateType(str, Enum):
 
 
 class NameType(str, Enum):
-    """Type of journal name (canonical or alias)."""
+    """Type of journal name (canonical, alias or abbreviated title)."""
 
     CANONICAL = "canonical"
     ALIAS = "alias"
+    ABBREVIATION = "abbreviation"
 
 
 class EntryType(str, Enum):

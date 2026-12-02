@@ -266,8 +266,10 @@ class CachedBackend(Backend, FallbackStrategyMixin):
                 return calculate_base_confidence(MatchQuality.EXACT_NAME)
 
         # Edition-independent key match ("Proceedings of the 2023 X" vs "X")
+        # or the key of another name of the entry ("Phys Rev Lett")
         query_key = venue_key(self._original_text(query_input)).key
-        if query_key and match.get("venue_key") == query_key:
+        name_keys = str(match.get("name_keys") or "").split(",")
+        if query_key and query_key in {match.get("venue_key"), *name_keys}:
             return calculate_base_confidence(MatchQuality.VENUE_KEY)
 
         # If we get here, it means we have a match but it's not exact

@@ -7,6 +7,7 @@ from typing import Any
 
 from ..enums import AssessmentType, NameType
 from ..logging_config import get_detail_logger, get_status_logger
+from ..normalizer import venue_key
 from ..validation import normalize_issn
 from .base import CacheBase
 
@@ -141,7 +142,8 @@ class JournalCache(CacheBase):
         source_name: str,
         assessment: str,
     ) -> list[dict[str, Any]]:
-        """Search for journals whose venue key equals ``key``.
+        """Search for journals whose venue key, or that of one of their
+        names (e.g. an abbreviated title), equals ``key``.
 
         Args:
             key: Lookup key as returned by ``normalizer.venue_key``
@@ -154,7 +156,11 @@ class JournalCache(CacheBase):
         if not key:
             return []
         results = self._search_journals_where(
-            "j.venue_key = ?", (key,), source_name, assessment
+            "(j.venue_key = ? OR j.id IN "
+            "(SELECT journal_id FROM journal_names WHERE venue_key = ?))",
+            (key, key),
+            source_name,
+            assessment,
         )
         detail_logger.debug(
             f"Search by venue key returned {len(results)} result(s) for '{key}'"
@@ -207,7 +213,8 @@ class JournalCache(CacheBase):
             query = f"""
                 SELECT DISTINCT j.*,
                        sa.assessment as list_type,
-                       GROUP_CONCAT(DISTINCT jn.name) as all_names
+                       GROUP_CONCAT(DISTINCT jn.name) as all_names,
+                       GROUP_CONCAT(DISTINCT jn.venue_key) as name_keys
                 FROM journals j
                 JOIN source_assessments sa ON j.id = sa.journal_id
                 JOIN data_sources ds ON sa.source_id = ds.id
@@ -490,13 +497,14 @@ class JournalCache(CacheBase):
                 conn.execute(
                     """
                     INSERT OR IGNORE INTO journal_names
-                    (journal_id, name, name_type, source_name)
-                    VALUES (?, ?, ?, ?)
+                    (journal_id, name, name_type, venue_key, source_name)
+                    VALUES (?, ?, ?, ?, ?)
                     """,
                     (
                         journal_id,
                         display,
                         NameType.ALIAS.value,
+                        venue_key(display).key,
                         OPENALEX_IDENTIFIER_SOURCE,
                     ),
                 )

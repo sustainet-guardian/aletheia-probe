@@ -120,14 +120,27 @@ def _build_journal_entry(
         )
         return None
 
+    # NLM title abbreviation ("Phys Rev Lett") and ISO 4 abbreviation
+    # ("Phys. Rev. Lett."): citations often give the venue in one of them
+    abbreviations = list(
+        dict.fromkeys(
+            value
+            for value in (
+                record.get("MedAbbr", "").strip(),
+                record.get("IsoAbbr", "").strip(),
+            )
+            if value
+        )
+    )
+
     return {
         "journal_name": title,
         "normalized_name": normalized_name,
         "issn": issn,
         "eissn": eissn,
+        "abbreviations": abbreviations,
         "metadata": {
             "is_medline": is_medline,
-            "med_abbr": record.get("MedAbbr", "").strip() or None,
             "nlm_id": record.get("NlmId", "").strip() or None,
         },
     }

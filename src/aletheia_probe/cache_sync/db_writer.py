@@ -467,7 +467,7 @@ class AsyncDBWriter:
         source_name: str,
         list_type: str,
     ) -> tuple[
-        list[tuple[int, str, str, str]],
+        list[tuple[int, str, str, str, str]],
         list[tuple[int, int, str, float]],
         list[tuple[int, str]],
     ]:
@@ -503,8 +503,20 @@ class AsyncDBWriter:
                     journal_id,
                     journal["journal_name"],
                     NameType.CANONICAL.value,
+                    venue_key(journal["journal_name"]).key,
                     source_name,
                 )
+            )
+            name_inserts.extend(
+                (
+                    journal_id,
+                    abbreviation,
+                    NameType.ABBREVIATION.value,
+                    venue_key(abbreviation).key,
+                    source_name,
+                )
+                for abbreviation in journal.get("abbreviations", [])
+                if abbreviation != journal["journal_name"]
             )
             assessment_inserts.append((journal_id, source_id, list_type, 1.0))
             url_inserts.extend(
@@ -518,7 +530,7 @@ class AsyncDBWriter:
         return name_inserts, assessment_inserts, url_inserts
 
     def _insert_journal_names(
-        self, cursor: sqlite3.Cursor, name_inserts: list[tuple[int, str, str, str]]
+        self, cursor: sqlite3.Cursor, name_inserts: list[tuple[int, str, str, str, str]]
     ) -> None:
         """Insert journal names into database.
 
@@ -530,8 +542,8 @@ class AsyncDBWriter:
             self.detail_logger.debug(f"Inserting {len(name_inserts)} journal names")
             cursor.executemany(
                 """INSERT OR IGNORE INTO journal_names
-                   (journal_id, name, name_type, source_name)
-                   VALUES (?, ?, ?, ?)""",
+                   (journal_id, name, name_type, venue_key, source_name)
+                   VALUES (?, ?, ?, ?, ?)""",
                 name_inserts,
             )
 
@@ -717,7 +729,7 @@ class AsyncDBWriter:
     def _execute_batch_inserts(
         self,
         cursor: sqlite3.Cursor,
-        name_inserts: list[tuple[int, str, str, str]],
+        name_inserts: list[tuple[int, str, str, str, str]],
         assessment_inserts: list[tuple[int, int, str, float]],
         url_inserts: list[tuple[int, str]],
     ) -> None:

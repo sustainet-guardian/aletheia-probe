@@ -155,7 +155,25 @@ def test_build_journal_entry_medline_flag():
     assert entry["journal_name"] == "New England Journal of Medicine"
     assert entry["metadata"]["is_medline"] is True
     assert entry["metadata"]["nlm_id"] == "0255562"
-    assert entry["metadata"]["med_abbr"] == "N Engl J Med"
+    assert entry["abbreviations"] == ["N Engl J Med"]
+
+
+def test_build_journal_entry_abbreviations():
+    """NLM and ISO abbreviations become abbreviated titles, once each."""
+    record = {
+        "JournalTitle": "Physical review letters",
+        "MedAbbr": "Phys Rev Lett",
+        "IsoAbbr": "Phys. Rev. Lett.",
+    }
+
+    with patch(
+        "aletheia_probe.updater.sources.pubmed.input_normalizer.normalize"
+    ) as mock_norm:
+        mock_norm.return_value = _normalized_name_result("physical review letters")
+        entry = _build_journal_entry(record, is_medline=True)
+
+    assert entry is not None
+    assert entry["abbreviations"] == ["Phys Rev Lett", "Phys. Rev. Lett."]
 
 
 def test_build_journal_entry_nlm_catalog_flag():

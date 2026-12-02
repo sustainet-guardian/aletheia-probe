@@ -25,6 +25,8 @@ class JournalDataDict(TypedDict):
     eissn: NotRequired[str | None]
     publisher: NotRequired[str | None]
     urls: NotRequired[list[str] | str | None]
+    # Abbreviated titles ("Phys Rev Lett"), matched by their venue_key
+    abbreviations: NotRequired[list[str]]
     metadata: NotRequired[dict[str, Any]]
 
 
