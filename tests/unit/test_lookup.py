@@ -53,6 +53,7 @@ class TestVenueLookupService:
         acronym_cache = Mock()
         journal_cache = Mock()
         journal_cache.venues_with_acronym.return_value = []
+        journal_cache.has_venue_key.return_value = False
 
         journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims(
             issn="0028-0836", eissn="1476-4687"
@@ -329,3 +330,23 @@ class TestVenueLookupService:
 
         assert "real journal" in result.normalized_names
         status_logger.warning.assert_not_called()
+
+
+def test_name_known_to_the_lists_is_not_resolved_by_the_acronym_dataset() -> None:
+    """A listed name keeps its venue: the dataset's alternate name is not used (#1191)."""
+    acronym_cache = _idle_acronym_cache()
+    acronym_cache.venues_for_name.return_value = [
+        _venue("Physical Review A", "PRA", "journal", ("2469-9926",))
+    ]
+    journal_cache = Mock()
+    journal_cache.venues_with_acronym.return_value = []
+    journal_cache.get_identifier_claims_by_normalized_name.return_value = _claims()
+    journal_cache.has_venue_key.return_value = True
+
+    result = VenueLookupService(acronym_cache, journal_cache).lookup(
+        "Physical Review", VenueType.JOURNAL
+    )
+
+    assert result.issns == []
+    assert not any(c.source == "acronym_variant" for c in result.candidates)
+    acronym_cache.venues_for_name.assert_not_called()
