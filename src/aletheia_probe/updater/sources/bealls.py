@@ -70,78 +70,68 @@ class BeallsListSource(DataSource):
         return True
 
     async def fetch_data(self) -> list[dict[str, Any]]:
-        """Fetch Beall's list data from multiple sources.
+        """Fetch Beall's list data from all configured pages.
+
+        The list is complete only with every page: if one page fails or
+        yields no entry, nothing is returned, so the sync reports a failure
+        and keeps the cached list instead of replacing it with a part.
 
         Returns:
-            list[dict[str, Any]]: A list of unique journal entries fetched from
-                the configured sources.
+            list[dict[str, Any]]: The unique journal entries of all pages, or
+                an empty list if a page could not be fetched.
         """
         status_logger.info(f"    {self.get_name()}: Starting data fetch")
         all_journals = []
 
         async with ClientSession(timeout=self.timeout, trust_env=True) as session:
-            # Try each source
             for source_name, url in self.sources.items():
+                detail_logger.info(f"Fetching data from {source_name}: {url}")
                 try:
-                    detail_logger.info(f"Fetching data from {source_name}: {url}")
-                    journals = await self._fetch_from_source(session, url, source_name)
-                    all_journals.extend(journals)
-                    detail_logger.info(
-                        f"Successfully fetched {len(journals)} entries from {source_name}"
-                    )
-                    status_logger.info(
-                        f"    {self.get_name()}: Retrieved {len(journals)} entries from {source_name}"
-                    )
-                except (ClientError, asyncio.TimeoutError) as e:
+                    journals = await self._fetch_from_source(session, url)
+                except (ClientError, asyncio.TimeoutError, ValueError) as e:
                     status_logger.error(
-                        f"    {self.get_name()}: Failed to fetch from {source_name} - {describe_exception(e)}"
+                        f"    {self.get_name()}: Failed to fetch {source_name} - "
+                        f"{describe_exception(e)}; the cached list is kept"
                     )
+                    return []
+                if not journals:
+                    status_logger.error(
+                        f"    {self.get_name()}: No entries in {source_name}; "
+                        "the cached list is kept"
+                    )
+                    return []
+                all_journals.extend(journals)
+                status_logger.info(
+                    f"    {self.get_name()}: Retrieved {len(journals)} entries "
+                    f"from {source_name}"
+                )
 
         # Remove duplicates based on normalized name
         unique_journals = deduplicate_journals(all_journals)
-        detail_logger.info(
-            f"Total unique journals after deduplication: {len(unique_journals)}"
-        )
         status_logger.info(
             f"    {self.get_name()}: Processed {len(unique_journals)} unique entries"
         )
-
         return unique_journals
 
     async def _fetch_from_source(
-        self, session: ClientSession, url: str, source_name: str
+        self, session: ClientSession, url: str
     ) -> list[dict[str, Any]]:
-        """Fetch journal data from a specific source.
+        """Fetch and parse one page of the list.
 
         Args:
-            session (ClientSession): The aiohttp client session to use for the request.
-            url (str): The URL to fetch data from.
-            source_name (str): The name of the source (e.g., 'beallslist_publishers').
+            session: The aiohttp client session to use for the request.
+            url: The URL of the page.
 
         Returns:
-            list[dict[str, Any]]: A list of journal data dictionaries.
+            The journal entries of the page.
+
+        Raises:
+            ClientError: On a network error.
+            asyncio.TimeoutError: On a timeout.
+            ValueError: On an HTTP status other than 200.
         """
-        journals = []
-
-        try:
-            async with session.get(url) as response:
-                if response.status == 200:
-                    html_content = await response.text()
-                    journals = self.parser.parse_beallslist_html(html_content, url)
-
-                else:
-                    detail_logger.warning(f"HTTP {response.status} from {url}")
-                    status_logger.warning(
-                        f"    {self.get_name()}: HTTP {response.status} from {url}"
-                    )
-
-        except asyncio.TimeoutError:
-            detail_logger.error(f"Timeout fetching from {url}")
-            status_logger.error(f"    {self.get_name()}: Timeout fetching from {url}")
-        except ClientError as e:
-            detail_logger.error(f"Error fetching from {url}: {describe_exception(e)}")
-            status_logger.error(
-                f"    {self.get_name()}: Error - {describe_exception(e)}"
-            )
-
-        return journals
+        async with session.get(url) as response:
+            if response.status != 200:
+                raise ValueError(f"HTTP {response.status} from {url}")
+            html_content = await response.text()
+        return self.parser.parse_beallslist_html(html_content, url)
