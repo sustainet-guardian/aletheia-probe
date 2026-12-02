@@ -63,6 +63,26 @@ class AsyncMassEvalMain(Protocol):
     ) -> Coroutine[Any, Any, None]: ...
 
 
+class AsyncJsonEvalMain(Protocol):
+    """Normalized JSON input evaluation coroutine signature."""
+
+    def __call__(
+        self,
+        input_path: str,
+        mode: str,
+        output_dir: str | None,
+        state_file: str,
+        resume: bool,
+        retry_forever: bool,
+        max_concurrency: int,
+        checkpoint_interval_seconds: int = ...,
+        collect_cache_file: str | None = ...,
+        cache_ttl_hours: int = ...,
+        max_parallel_files: int = ...,
+        require_identifier: bool = ...,
+    ) -> Coroutine[Any, Any, None]: ...
+
+
 @dataclass(frozen=True)
 class CoreCommandContext:
     """Dependency container for core command module registration."""
@@ -84,6 +104,7 @@ class CoreCommandContext:
     run_lookup_cli: RunLookupCli
     async_bibtex_main: Callable[[str, bool, str, bool, bool], Coroutine[Any, Any, None]]
     async_mass_eval_main: AsyncMassEvalMain
+    async_json_eval_main: AsyncJsonEvalMain
     get_latest_acronym_dataset_url: Callable[[str], tuple[str, str]]
     fetch_https_json: Callable[
         [str, int, set[str]], Coroutine[Any, Any, dict[str, Any] | list[Any]]

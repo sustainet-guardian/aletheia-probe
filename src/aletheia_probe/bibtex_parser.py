@@ -470,6 +470,37 @@ class BibtexParser:
         )
 
     @staticmethod
+    def classify_entry(
+        entry_key: str, entry: Entry, require_identifier: bool = False
+    ) -> BibtexEntry:
+        """Classify one pybtex entry the same way as an entry of a BibTeX file.
+
+        Used for input that is not read from a BibTeX file but describes the
+        same fields. The returned entry has no ``raw_entry``.
+
+        Args:
+            entry_key: The entry key
+            entry: The pybtex entry
+            require_identifier: Apply the identifier rule (see
+                ``parse_bibtex_file_all``)
+
+        Returns:
+            BibtexEntry with state set
+        """
+        try:
+            result = BibtexParser._process_single_entry(entry_key, entry)
+        except Exception as e:
+            result = BibtexEntry(
+                key=entry_key,
+                entry_type=getattr(entry, "type", "unknown"),
+                state="parse_error",
+                state_reason=str(e),
+            )
+        if require_identifier:
+            result = BibtexParser._apply_identifier_rule(result)
+        return result.model_copy(update={"raw_entry": None})
+
+    @staticmethod
     def parse_bibtex_file_all(
         file_path: Path,
         relax_parsing: bool = False,

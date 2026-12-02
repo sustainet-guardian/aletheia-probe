@@ -217,5 +217,108 @@ def register_assessment_commands(
             )
         )
 
+    @main.command("json")
+    @click.argument(
+        "input_dir", type=click.Path(exists=True, file_okay=False, dir_okay=True)
+    )
+    @click.option(
+        "--mode",
+        type=click.Choice(["collect", "assess"]),
+        default="assess",
+        show_default=True,
+        help="Execution phase: collect (cache warm-up) or assess (write output)",
+    )
+    @click.option(
+        "--output-dir",
+        type=click.Path(file_okay=False, dir_okay=True),
+        default=None,
+        help="Directory for JSONL output, one file per bibliography file "
+        "(required in assess mode)",
+    )
+    @click.option(
+        "--state-file",
+        type=click.Path(dir_okay=False),
+        default=".aletheia-probe/json-eval-state.json",
+        show_default=True,
+        help="Checkpoint state file for resume support",
+    )
+    @click.option(
+        "--resume/--no-resume",
+        default=True,
+        show_default=True,
+        help="Resume from checkpoint state if available",
+    )
+    @click.option(
+        "--retry-forever",
+        is_flag=True,
+        help="Retry indefinitely on transient backend failures (rate limits/timeouts)",
+    )
+    @click.option(
+        "--max-concurrency",
+        type=click.IntRange(min=1),
+        default=1,
+        show_default=True,
+        help="Concurrent entry workers per bibliography file",
+    )
+    @click.option(
+        "--collect-cache-file",
+        type=click.Path(dir_okay=False),
+        default=".aletheia-probe/mass-eval-collect-cache.keys",
+        show_default=True,
+        help="Persistent dedupe key file used in collect mode",
+    )
+    @click.option(
+        "--cache-ttl-hours",
+        type=click.IntRange(min=1),
+        default=720,
+        show_default=True,
+        help="Assessment cache TTL in hours (default: 720 = 30 days)",
+    )
+    @click.option(
+        "--max-parallel-files",
+        type=click.IntRange(min=1),
+        default=8,
+        show_default=True,
+        help="Maximum number of bibliography files processed concurrently",
+    )
+    @click.option(
+        "--require-identifier",
+        is_flag=True,
+        help="Do not assess by venue name entries without DOI and ISSN",
+    )
+    def json_eval(
+        input_dir: str,
+        mode: str,
+        output_dir: str | None,
+        state_file: str,
+        resume: bool,
+        retry_forever: bool,
+        max_concurrency: int,
+        collect_cache_file: str,
+        cache_ttl_hours: int,
+        max_parallel_files: int,
+        require_identifier: bool,
+    ) -> None:
+        """Evaluate normalized bibliography records (submissions.jsonl, entries.jsonl).
+
+        INPUT_DIR holds the two JSON Lines files described in
+        docs/input-format.md. Works like mass-eval, with checkpoint/resume.
+        """
+        context.run_async(
+            context.async_json_eval_main(
+                input_path=input_dir,
+                mode=mode,
+                output_dir=output_dir,
+                state_file=state_file,
+                resume=resume,
+                retry_forever=retry_forever,
+                max_concurrency=max_concurrency,
+                collect_cache_file=collect_cache_file,
+                cache_ttl_hours=cache_ttl_hours,
+                max_parallel_files=max_parallel_files,
+                require_identifier=require_identifier,
+            )
+        )
+
 
 __all__ = ["register_assessment_commands", "VenueType"]

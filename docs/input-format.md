@@ -19,6 +19,9 @@ Two files, both JSON Lines (one JSON object per line, UTF-8):
 A key that occurs in several bibliography files of one submission appears
 once per file. Merging is not part of the format.
 
+The `json` command reads a directory that contains both files:
+`aletheia-probe json --mode assess --output-dir OUT DIR` (see the user guide).
+
 ## Versioning
 
 Every line has a `schema_version` field. The current value is `"3"`.
