@@ -147,3 +147,47 @@ async def test_fetch_data_returns_empty_on_corrupt_download(source):
     """A download that is not gzip data yields no entries instead of raising."""
     with patch.object(source, "_download", new=AsyncMock(return_value=b"<html>")):
         assert await source.fetch_data() == []
+
+
+VOLUMES_EXPORT = r"""
+@proceedings{acl-2023-long,
+    title = "Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)",
+    url = "https://aclanthology.org/2023.acl-long.0/",
+}
+@proceedings{acl-2023-short,
+    title = "Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 2: Short Papers)",
+    url = "https://aclanthology.org/2023.acl-short.0/",
+}
+@inproceedings{paper-2023,
+    title = "A paper",
+    booktitle = "Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 2: Short Papers)",
+    url = "https://aclanthology.org/2023.acl-short.1/",
+}
+"""
+
+
+@pytest.mark.asyncio
+async def test_volumes_of_one_proceedings_are_one_entry_with_aliases(source):
+    """Volume titles with the same normalized name are kept as aliases (#1168)."""
+    payloads = {
+        source.bibtex_url: gzip.compress(VOLUMES_EXPORT.encode("utf-8")),
+        source.venues_url: json.dumps({}).encode("utf-8"),
+    }
+
+    async def download(_session, url):
+        return payloads[url]
+
+    with patch.object(source, "_download", side_effect=download):
+        entries = await source.fetch_data()
+
+    prefix = (
+        "Proceedings of the 61st Annual Meeting of the Association for "
+        "Computational Linguistics"
+    )
+    assert len(entries) == 1
+    assert entries[0]["journal_name"] == f"{prefix} (Volume 1: Long Papers)"
+    assert entries[0]["aliases"] == [f"{prefix} (Volume 2: Short Papers)"]
+    assert entries[0]["urls"] == [
+        "https://aclanthology.org/2023.acl-long.0/",
+        "https://aclanthology.org/2023.acl-short.0/",
+    ]

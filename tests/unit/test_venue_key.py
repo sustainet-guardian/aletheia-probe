@@ -289,6 +289,39 @@ async def test_backend_finds_journal_by_abbreviation(
     assert result.data["source_data"]["display_name"] == "Physical review letters"
 
 
+def test_sync_stores_aliases_with_their_key(tmp_path: Path) -> None:
+    """Aliases are names of the entry, with their venue key (#1168)."""
+    db_path = tmp_path / "cache.db"
+    init_database(db_path)
+    name = "Proceedings of the 61st Annual Meeting of the ACL (Volume 1: Long Papers)"
+    journals = [
+        {
+            "journal_name": name,
+            "normalized_name": input_normalizer.normalize(name).normalized_venue.name,
+            "aliases": [
+                "Proceedings of the 61st Annual Meeting of the ACL "
+                "(Volume 2: Short Papers)",
+                name,
+            ],
+        }
+    ]
+    with patch("aletheia_probe.cache_sync.db_writer.DataSourceManager") as dsm_class:
+        dsm_class.return_value = DataSourceManager(db_path)
+        AsyncDBWriter()._batch_write_journals("acl_test", "legitimate", journals)
+
+    with get_configured_connection(db_path) as conn:
+        rows = conn.execute(
+            "SELECT name, name_type FROM journal_names ORDER BY name"
+        ).fetchall()
+    assert [tuple(row) for row in rows] == [
+        (name, "canonical"),
+        (
+            "Proceedings of the 61st Annual Meeting of the ACL (Volume 2: Short Papers)",
+            "alias",
+        ),
+    ]
+
+
 def test_has_venue_key_covers_names_and_other_names(abbreviated_db: Path) -> None:
     """Known keys are those of journal names and of their other names."""
     cache = JournalCache(abbreviated_db)

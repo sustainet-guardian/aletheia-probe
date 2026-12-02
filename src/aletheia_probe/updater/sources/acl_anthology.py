@@ -161,13 +161,30 @@ class AclAnthologySource(DataSource):
             else:
                 names.setdefault(name, ACL_ANTHOLOGY_BASE_URL)
 
-        entries = []
+        # Volume titles of one proceedings ("... (Volume 1: Long Papers)",
+        # "... (Volume 2: Short Papers)") have the same normalized name, and
+        # the cache keeps one entry per normalized name. They become one
+        # entry: the first title as its name, the others as aliases, with
+        # the URLs of all volumes.
+        by_normalized: dict[str, dict[str, Any]] = {}
         for name, url in names.items():
             entry = self._build_entry(name, url, "volume")
-            if entry is not None:
-                entries.append(entry)
+            if entry is None:
+                continue
+            # Same comparison as deduplicate_journals
+            group_key = entry["normalized_name"].lower().strip()
+            existing = by_normalized.get(group_key)
+            if existing is None:
+                by_normalized[group_key] = entry
+                continue
+            existing["aliases"].append(name)
+            if url not in existing["urls"]:
+                existing["urls"].append(url)
+
+        entries = list(by_normalized.values())
         detail_logger.info(
-            f"{self.get_name()}: {len(entries)} venue names from the BibTeX export"
+            f"{self.get_name()}: {len(names)} venue names from the BibTeX export "
+            f"in {len(entries)} entries"
         )
         return entries
 
@@ -216,6 +233,7 @@ class AclAnthologySource(DataSource):
         return {
             "journal_name": name,
             "normalized_name": normalized_name,
+            "aliases": [],
             "urls": [url],
             "metadata": {
                 "source_url": url,

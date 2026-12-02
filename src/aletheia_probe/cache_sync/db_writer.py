@@ -518,6 +518,17 @@ class AsyncDBWriter:
                 for abbreviation in journal.get("abbreviations", [])
                 if abbreviation != journal["journal_name"]
             )
+            name_inserts.extend(
+                (
+                    journal_id,
+                    alias,
+                    NameType.ALIAS.value,
+                    venue_key(alias).key,
+                    source_name,
+                )
+                for alias in journal.get("aliases", [])
+                if alias != journal["journal_name"]
+            )
             assessment_inserts.append(
                 (
                     journal_id,
