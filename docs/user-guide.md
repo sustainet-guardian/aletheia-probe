@@ -207,6 +207,29 @@ for file in *.bib; do aletheia-probe bibtex "$file"; done
 aletheia-probe bibtex --format json references.bib > assessment_results.json
 ```
 
+#### Normalized JSON Lines Input
+
+Bibliographies that were extracted outside the tool (for example from arXiv
+source archives) can be assessed from two JSON Lines files,
+`submissions.jsonl` and `entries.jsonl`, in a directory. The format is
+described in [input-format.md](input-format.md). The `json` command works like
+`mass-eval`: a `collect` phase that fills the caches and an `assess` phase that
+writes the results, both with checkpoint and resume.
+
+```bash
+# Warm up the caches, then write one JSONL file per bibliography file
+aletheia-probe json --mode collect data/2601/
+aletheia-probe json --mode assess --output-dir results/2601/ data/2601/
+```
+
+Each line is classified like the BibTeX entry it describes: same venue
+fields, preprint check and LaTeX cleanup, and `--require-identifier` works as
+for BibTeX. Entries from `.bbl` files and `\bibitem` text have no entry type
+and get state `unsupported_type`. The tool checks `schema_version` and stops
+on a version it does not know, before it processes any entry. Each output
+record has the fields of a `mass-eval` record and also `arxiv_id`,
+`source_file`, `cited` and `only_nocite` of its entry.
+
 #### Text Lists (Alternative)
 
 ```bash

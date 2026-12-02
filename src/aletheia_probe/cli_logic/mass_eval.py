@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from ..bibtex_parser import BibtexParser
 from ..dispatcher import query_dispatcher
@@ -820,8 +820,17 @@ async def _process_single_file(
     files_lock: asyncio.Lock | None = None,
     executor: ProcessPoolExecutor | None = None,
     require_identifier: bool = False,
+    preloaded_entries: list[BibtexEntry] | None = None,
+    output_name: str | None = None,
+    entry_extras: list[dict[str, Any]] | None = None,
 ) -> None:
-    """Process one .bib file with entry-level checkpointing and resume."""
+    """Process one .bib file with entry-level checkpointing and resume.
+
+    With ``preloaded_entries`` the file is not parsed: the given entries are processed
+    and ``file_path`` only names the unit in records and checkpoints. In that
+    case ``output_name`` is the name of the output file. ``entry_extras``
+    holds, per entry, fields that are added to its output record.
+    """
     processed_before = state.processed_entries
     written_before = state.written_records
     collect_hits_before = state.collect_cache_hits
@@ -841,21 +850,30 @@ async def _process_single_file(
             file_path, relax_parsing=relax, require_identifier=require_identifier
         )
 
-    try:
-        entries = await _parse(relax_bibtex)
-    except ValueError as parse_error:
-        if relax_bibtex:
-            raise
+    entries: list[BibtexEntry]
+    if preloaded_entries is not None:
+        entries = preloaded_entries
+    else:
+        try:
+            entries = await _parse(relax_bibtex)
+        except ValueError as parse_error:
+            if relax_bibtex:
+                raise
 
-        status_logger.warning(
-            f"Strict BibTeX parse failed for {file_path}. "
-            "Retrying with relaxed parser mode."
-        )
-        detail_logger.warning(
-            f"Strict parse error for {file_path}: {parse_error}. "
-            "Retrying with relax_parsing=True."
-        )
-        entries = await _parse(True)
+            status_logger.warning(
+                f"Strict BibTeX parse failed for {file_path}. "
+                "Retrying with relaxed parser mode."
+            )
+            detail_logger.warning(
+                f"Strict parse error for {file_path}: {parse_error}. "
+                "Retrying with relax_parsing=True."
+            )
+            entries = await _parse(True)
+
+    def _record_with_extras(record: dict[str, Any], entry_index: int) -> dict[str, Any]:
+        if entry_extras is not None:
+            record.update(entry_extras[entry_index])
+        return record
 
     async def _log_file_completion(summary_status: str) -> None:
         """Emit one status-log line with file and cache statistics."""
@@ -913,7 +931,9 @@ async def _process_single_file(
     output_file: Path | None = None
     existing_record_ids: set[str] = set()
     if mode == "assess" and output_dir is not None:
-        if input_root.is_dir():
+        if output_name is not None:
+            relative_jsonl = output_name
+        elif input_root.is_dir():
             relative_base = file_path.relative_to(input_root)
             relative_jsonl = (
                 "__".join(relative_base.parts).replace(".bib", "") + ".jsonl"
@@ -971,7 +991,9 @@ async def _process_single_file(
         if output_file is None:
             return
         entry = entries[entry_index]
-        record = _build_minimal_record(file_path, entry)
+        record = _record_with_extras(
+            _build_minimal_record(file_path, entry), entry_index
+        )
         record["state"] = "error"
         record["state_reason"] = str(e)
         record_id = str(record["record_id"])
@@ -1002,7 +1024,9 @@ async def _process_single_file(
             if mode == "assess":
                 if output_file is None:
                     raise ValueError("Output file is not configured in assess mode")
-                record = _build_minimal_record(file_path, entry)
+                record = _record_with_extras(
+                    _build_minimal_record(file_path, entry), entry_index
+                )
                 record_id = str(record["record_id"])
                 async with state_lock:
                     if record_id not in existing_record_ids:
@@ -1162,7 +1186,9 @@ async def _process_single_file(
                     return
             if output_file is None:
                 raise ValueError("Output file is not configured in assess mode")
-            record = _build_assess_record(file_path, entry, assessment)
+            record = _record_with_extras(
+                _build_assess_record(file_path, entry, assessment), entry_index
+            )
             record_id = str(record["record_id"])
 
             async with state_lock:
@@ -1217,40 +1243,94 @@ async def _process_single_file(
     await _log_file_completion("processed")
 
 
-async def _async_mass_eval_main(
+class UnitSource(Protocol):
+    """Input of a mass evaluation run: a list of units, each processed alone.
+
+    A unit is one bibliography file; its key names it in the checkpoint
+    state and in the output records.
+    """
+
+    #: Name of the run in log messages
+    name: str
+
+    def unit_keys(self) -> list[str]:
+        """Return the keys of all units, in processing order."""
+        ...
+
+    async def process(
+        self,
+        unit_key: str,
+        executor: ProcessPoolExecutor,
+        common: dict[str, Any],
+    ) -> None:
+        """Process one unit; ``common`` holds the shared ``_process_single_file`` arguments."""
+        ...
+
+
+class _BibFileSource:
+    """BibTeX files: a single .bib file or all .bib files under a directory."""
+
+    name = "mass-eval"
+
+    def __init__(
+        self, input_root: Path, relax_bibtex: bool, require_identifier: bool
+    ) -> None:
+        self.input_root = input_root
+        self.relax_bibtex = relax_bibtex
+        self.require_identifier = require_identifier
+
+    def unit_keys(self) -> list[str]:
+        return [str(path) for path in _discover_bib_files(self.input_root)]
+
+    async def process(
+        self,
+        unit_key: str,
+        executor: ProcessPoolExecutor,
+        common: dict[str, Any],
+    ) -> None:
+        await _process_single_file(
+            file_path=Path(unit_key),
+            input_root=self.input_root,
+            relax_bibtex=self.relax_bibtex,
+            require_identifier=self.require_identifier,
+            executor=executor,
+            **common,
+        )
+
+
+async def run_mass_eval(
     input_path: str,
+    make_source: Callable[[Path], UnitSource],
     mode: str,
     output_dir: str | None,
     state_file: str,
     resume: bool,
-    relax_bibtex: bool,
     retry_forever: bool,
     max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
     checkpoint_interval_seconds: int = CHECKPOINT_INTERVAL_SECONDS,
     collect_cache_file: str | None = ".aletheia-probe/mass-eval-collect-cache.keys",
     cache_ttl_hours: int = MASS_EVAL_DEFAULT_CACHE_TTL_HOURS,
     max_parallel_files: int = DEFAULT_MAX_PARALLEL_FILES,
-    require_identifier: bool = False,
 ) -> None:
-    """Run massive two-phase BibTeX evaluation workflow with checkpointing.
+    """Run a two-phase mass evaluation with checkpointing over the units of a source.
 
     Args:
-        input_path: Path to a .bib file or directory containing .bib files
+        input_path: Input file or directory; passed to ``make_source``
+        make_source: Builds the unit source from the resolved input path
         mode: 'collect' or 'assess'
         output_dir: Output directory for assess mode JSONL records
         state_file: Checkpoint JSON file path
         resume: Whether to resume from an existing checkpoint
-        relax_bibtex: Whether to use relaxed BibTeX parsing
-        require_identifier: Whether entries without DOI and ISSN are excluded from
-            assessment by venue name (state no_identifier)
         retry_forever: Retry indefinitely on transient backend failures
-        max_concurrency: Number of concurrent entry workers per file
+        max_concurrency: Number of concurrent entry workers per unit
         checkpoint_interval_seconds: Maximum interval between forced checkpoints
+        collect_cache_file: Persistent dedupe key file used in collect mode
         cache_ttl_hours: Assessment cache TTL in hours (default: 30 days)
-        max_parallel_files: Maximum number of .bib files processed concurrently
+        max_parallel_files: Maximum number of units processed concurrently
     """
     status_logger = get_status_logger()
     detail_logger = get_detail_logger()
+    run_name = "mass evaluation"
 
     try:
         normalized_mode = mode.strip().lower()
@@ -1270,6 +1350,8 @@ async def _async_mass_eval_main(
 
         input_root = Path(input_path).expanduser().resolve()
         state_path = Path(state_file).expanduser().resolve()
+        source = make_source(input_root)
+        run_name = source.name
 
         if normalized_mode == "assess":
             if not output_dir:
@@ -1296,7 +1378,7 @@ async def _async_mass_eval_main(
         if normalized_mode == "assess":
             assess_dedupe_cache = AssessDedupeCache()
 
-        bib_files = _discover_bib_files(input_root)
+        unit_keys = source.unit_keys()
         state = _load_or_init_state(
             state_path=state_path,
             mode=normalized_mode,
@@ -1306,19 +1388,32 @@ async def _async_mass_eval_main(
         )
 
         completed = set(state.completed_files)
-        pending_files = [path for path in bib_files if str(path) not in completed]
+        pending_units = [key for key in unit_keys if key not in completed]
 
         status_logger.info(
-            f"mass-eval mode={normalized_mode}, files_total={len(bib_files)}, "
-            f"files_pending={len(pending_files)}, max_concurrency={max_concurrency}, "
+            f"{run_name} mode={normalized_mode}, files_total={len(unit_keys)}, "
+            f"files_pending={len(pending_units)}, max_concurrency={max_concurrency}, "
             f"max_parallel_files={max_parallel_files}"
         )
 
         files_lock = asyncio.Lock()
         semaphore = asyncio.Semaphore(max_parallel_files)
         # Pre-assign display indices so log messages are ordered by start position
-        file_indices = {str(f): i for i, f in enumerate(pending_files, start=1)}
-        total_pending = len(pending_files)
+        unit_indices = {key: i for i, key in enumerate(pending_units, start=1)}
+        total_pending = len(pending_units)
+
+        common: dict[str, Any] = {
+            "mode": normalized_mode,
+            "retry_forever": retry_forever,
+            "output_dir": output_root,
+            "max_concurrency": max_concurrency,
+            "state": state,
+            "detail_logger": detail_logger,
+            "status_logger": status_logger,
+            "collect_dedupe_cache": collect_dedupe_cache,
+            "assess_dedupe_cache": assess_dedupe_cache,
+            "files_lock": files_lock,
+        }
 
         async def _checkpoint_loop() -> None:
             while True:
@@ -1330,36 +1425,19 @@ async def _async_mass_eval_main(
 
         checkpoint_task = asyncio.create_task(_checkpoint_loop())
 
-        async def _file_task(bib_file: Path) -> None:
-            index = file_indices[str(bib_file)]
+        async def _unit_task(unit_key: str) -> None:
+            index = unit_indices[unit_key]
             async with semaphore:
                 async with files_lock:
-                    state.current_file = str(bib_file)
-                status_logger.info(f"[{index}/{total_pending}] Processing {bib_file}")
+                    state.current_file = unit_key
+                status_logger.info(f"[{index}/{total_pending}] Processing {unit_key}")
                 try:
-                    await _process_single_file(
-                        file_path=bib_file,
-                        input_root=input_root,
-                        mode=normalized_mode,
-                        retry_forever=retry_forever,
-                        relax_bibtex=relax_bibtex,
-                        require_identifier=require_identifier,
-                        output_dir=output_root,
-                        max_concurrency=max_concurrency,
-                        state=state,
-                        detail_logger=detail_logger,
-                        status_logger=status_logger,
-                        collect_dedupe_cache=collect_dedupe_cache,
-                        assess_dedupe_cache=assess_dedupe_cache,
-                        files_lock=files_lock,
-                        executor=executor,
-                    )
+                    await source.process(unit_key, executor, common)
                 except Exception as e:
-                    file_key = str(bib_file)
                     async with files_lock:
-                        state.failed_files[file_key] = str(e)
+                        state.failed_files[unit_key] = str(e)
                         file_progress = state.file_progress.setdefault(
-                            file_key,
+                            unit_key,
                             {
                                 "next_entry_index": 0,
                                 "written_records": 0,
@@ -1367,14 +1445,14 @@ async def _async_mass_eval_main(
                             },
                         )
                         file_progress["last_error"] = str(e)
-                    status_logger.error(f"Failed processing {bib_file}: {e}")
-                    detail_logger.exception(f"mass-eval file failure: {bib_file}: {e}")
+                    status_logger.error(f"Failed processing {unit_key}: {e}")
+                    detail_logger.exception(f"{run_name} file failure: {unit_key}: {e}")
 
         with ProcessPoolExecutor(
             max_workers=max_parallel_files,
             mp_context=multiprocessing.get_context("spawn"),
         ) as executor:
-            await asyncio.gather(*[_file_task(f) for f in pending_files])
+            await asyncio.gather(*[_unit_task(key) for key in pending_units])
 
         checkpoint_task.cancel()
         try:
@@ -1388,7 +1466,7 @@ async def _async_mass_eval_main(
             await collect_dedupe_cache.flush(force=True)
 
         status_logger.info(
-            "mass-eval completed. "
+            f"{run_name} completed. "
             f"processed_entries={state.processed_entries}, "
             f"written_records={state.written_records}, "
             f"failed_files={len(state.failed_files)}, "
@@ -1398,7 +1476,48 @@ async def _async_mass_eval_main(
         sys.exit(0 if not state.failed_files else 1)
 
     except Exception as e:
-        handle_cli_exception(e, verbose=True, context="mass evaluation")
+        handle_cli_exception(e, verbose=True, context=run_name)
 
 
-__all__ = ["_async_mass_eval_main"]
+async def _async_mass_eval_main(
+    input_path: str,
+    mode: str,
+    output_dir: str | None,
+    state_file: str,
+    resume: bool,
+    relax_bibtex: bool,
+    retry_forever: bool,
+    max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
+    checkpoint_interval_seconds: int = CHECKPOINT_INTERVAL_SECONDS,
+    collect_cache_file: str | None = ".aletheia-probe/mass-eval-collect-cache.keys",
+    cache_ttl_hours: int = MASS_EVAL_DEFAULT_CACHE_TTL_HOURS,
+    max_parallel_files: int = DEFAULT_MAX_PARALLEL_FILES,
+    require_identifier: bool = False,
+) -> None:
+    """Run massive two-phase BibTeX evaluation workflow with checkpointing.
+
+    Args:
+        input_path: Path to a .bib file or directory containing .bib files
+        relax_bibtex: Whether to use relaxed BibTeX parsing
+        require_identifier: Whether entries without DOI and ISSN are excluded from
+            assessment by venue name (state no_identifier)
+
+    The other arguments are those of ``run_mass_eval``.
+    """
+    await run_mass_eval(
+        input_path=input_path,
+        make_source=lambda root: _BibFileSource(root, relax_bibtex, require_identifier),
+        mode=mode,
+        output_dir=output_dir,
+        state_file=state_file,
+        resume=resume,
+        retry_forever=retry_forever,
+        max_concurrency=max_concurrency,
+        checkpoint_interval_seconds=checkpoint_interval_seconds,
+        collect_cache_file=collect_cache_file,
+        cache_ttl_hours=cache_ttl_hours,
+        max_parallel_files=max_parallel_files,
+    )
+
+
+__all__ = ["UnitSource", "_async_mass_eval_main", "run_mass_eval"]
