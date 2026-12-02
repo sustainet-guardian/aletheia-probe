@@ -9,8 +9,8 @@ from .connection_utils import get_configured_connection
 
 
 # Schema version constants
-SCHEMA_VERSION = 7  # Current schema version
-MIN_COMPATIBLE_VERSION = 7  # Minimum version this code can work with
+SCHEMA_VERSION = 8  # Current schema version
+MIN_COMPATIBLE_VERSION = 8  # Minimum version this code can work with
 
 
 class SchemaVersionError(Exception):
@@ -199,6 +199,8 @@ def init_database(db_path: Path) -> None:
                 journal_id INTEGER NOT NULL,
                 name TEXT NOT NULL,
                 name_type TEXT DEFAULT 'alias',
+                -- Edition-independent lookup key of name (normalizer.venue_key)
+                venue_key TEXT,
                 source_name TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (journal_id) REFERENCES journals(id) ON DELETE CASCADE,
@@ -407,6 +409,7 @@ def init_database(db_path: Path) -> None:
             CREATE INDEX IF NOT EXISTS idx_journals_eissn ON journals(eissn);
             CREATE INDEX IF NOT EXISTS idx_journals_source_id ON journals(source_id);
             CREATE INDEX IF NOT EXISTS idx_journal_names_name ON journal_names(name);
+            CREATE INDEX IF NOT EXISTS idx_journal_names_venue_key ON journal_names(venue_key);
             CREATE INDEX IF NOT EXISTS idx_journal_names_journal_id ON journal_names(journal_id);
             CREATE INDEX IF NOT EXISTS idx_journal_urls_journal_id ON journal_urls(journal_id);
             CREATE INDEX IF NOT EXISTS idx_journal_urls_url ON journal_urls(url);
@@ -428,5 +431,5 @@ def init_database(db_path: Path) -> None:
         set_schema_version(
             db_path,
             SCHEMA_VERSION,
-            "Schema v7: journals.venue_acronym for the acronym in a venue name",
+            "Schema v8: journal_names.venue_key, abbreviated titles as names",
         )

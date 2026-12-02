@@ -8,6 +8,7 @@ import pytest
 
 from aletheia_probe.backends.base import ConfiguredCachedBackend
 from aletheia_probe.cache import DataSourceManager, JournalCache
+from aletheia_probe.cache.connection_utils import get_configured_connection
 from aletheia_probe.cache.schema import init_database
 from aletheia_probe.cache_sync import AsyncDBWriter
 from aletheia_probe.enums import AssessmentType, EvidenceType
@@ -212,3 +213,49 @@ async def test_key_match_picks_the_closest_edition(tmp_path: Path) -> None:
 
     assert result.status == BackendStatus.FOUND
     assert result.data["source_data"]["journal_name"] == names[1]
+
+
+@pytest.fixture
+def abbreviated_db(tmp_path: Path) -> Path:
+    """A cache with one journal and its abbreviated titles (#1169)."""
+    db_path = tmp_path / "cache.db"
+    init_database(db_path)
+    name = "Physical review letters"
+    journals = [
+        {
+            "journal_name": name,
+            "normalized_name": input_normalizer.normalize(name).normalized_venue.name,
+            "abbreviations": ["Phys Rev Lett", "Phys. Rev. Lett."],
+        }
+    ]
+    with patch("aletheia_probe.cache_sync.db_writer.DataSourceManager") as dsm_class:
+        dsm = DataSourceManager(db_path)
+        dsm_class.return_value = dsm
+        AsyncDBWriter()._batch_write_journals("core_test", "legitimate", journals)
+    return db_path
+
+
+def test_sync_stores_abbreviations_with_their_key(abbreviated_db: Path) -> None:
+    """Abbreviated titles are names of the journal, with their venue key."""
+    with get_configured_connection(abbreviated_db) as conn:
+        rows = conn.execute(
+            "SELECT name, name_type, venue_key FROM journal_names ORDER BY name"
+        ).fetchall()
+    assert [tuple(row) for row in rows] == [
+        ("Phys Rev Lett", "abbreviation", "phys rev lett"),
+        ("Phys. Rev. Lett.", "abbreviation", "phys rev lett"),
+        ("Physical review letters", "canonical", "physical review letters"),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cited", ["Phys. Rev. Lett.", "Phys Rev Lett"])
+async def test_backend_finds_journal_by_abbreviation(
+    abbreviated_db: Path, cited: str
+) -> None:
+    """A citation with the abbreviated title finds the journal by key."""
+    result = await _backend(abbreviated_db).query(input_normalizer.normalize(cited))
+
+    assert result.status == BackendStatus.FOUND
+    assert result.confidence == pytest.approx(0.85)
+    assert result.data["source_data"]["display_name"] == "Physical review letters"
