@@ -167,6 +167,19 @@ class JournalCache(CacheBase):
         )
         return results
 
+    def has_venue_key(self, key: str) -> bool:
+        """True if a journal of any source has ``key`` as the venue key of
+        its name or of one of its other names."""
+        if not key:
+            return False
+        with self.get_connection() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM journals WHERE venue_key = ? "
+                "UNION ALL SELECT 1 FROM journal_names WHERE venue_key = ? LIMIT 1",
+                (key, key),
+            ).fetchone()
+        return row is not None
+
     def venues_with_acronym(
         self, acronym: str, assessment: str
     ) -> list[dict[str, str]]:

@@ -8,7 +8,7 @@ from .acronym_resolution import AcronymResolution, AcronymResolver
 from .cache import AcronymCache, JournalCache
 from .logging_config import get_detail_logger, get_status_logger
 from .models import QueryInput, VenueType
-from .normalizer import input_normalizer
+from .normalizer import input_normalizer, venue_key
 from .validation import validate_issn
 
 
@@ -362,6 +362,12 @@ class VenueLookupService:
 
         for variant_input in variant_inputs:
             if not variant_input:
+                continue
+            # A name the lists know is matched there; the acronym dataset
+            # resolves only names they do not know. Its venues carry every
+            # alternate name a single record gave them, so it could replace
+            # the listed venue with another one and its identifiers.
+            if self.journal_cache.has_venue_key(venue_key(variant_input).key):
                 continue
             resolution = self.resolver.resolve_name(variant_input, entity_type)
             if add(resolution, "acronym_variant") and resolution.venue:

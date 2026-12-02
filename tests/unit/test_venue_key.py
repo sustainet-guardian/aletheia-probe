@@ -259,3 +259,12 @@ async def test_backend_finds_journal_by_abbreviation(
     assert result.status == BackendStatus.FOUND
     assert result.confidence == pytest.approx(0.85)
     assert result.data["source_data"]["display_name"] == "Physical review letters"
+
+
+def test_has_venue_key_covers_names_and_other_names(abbreviated_db: Path) -> None:
+    """Known keys are those of journal names and of their other names."""
+    cache = JournalCache(abbreviated_db)
+    assert cache.has_venue_key("physical review letters")
+    assert cache.has_venue_key("phys rev lett")
+    assert not cache.has_venue_key("physical review")
+    assert not cache.has_venue_key("")
