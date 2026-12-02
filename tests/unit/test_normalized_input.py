@@ -51,7 +51,7 @@ def make_entry(
     """Build one entries.jsonl record with all fields (null if not given)."""
     fields = {name: values.get(name) for name in FIELD_NAMES}
     return {
-        "schema_version": "3",
+        "schema_version": "4",
         "arxiv_id": arxiv_id,
         "source_file": source_file,
         "key": key,
@@ -69,7 +69,7 @@ def make_entry(
 
 
 def make_submission(arxiv_id: str) -> dict[str, Any]:
-    return {"schema_version": "3", "arxiv_id": arxiv_id}
+    return {"schema_version": "4", "arxiv_id": arxiv_id}
 
 
 def write_jsonl(path: Path, records: list[dict[str, Any]]) -> Path:
@@ -85,6 +85,12 @@ class TestSchemaVersion:
         record = make_submission("2601.00001") | {"schema_version": "2"}
         path = write_jsonl(tmp_path / "submissions.jsonl", [record])
         with pytest.raises(NormalizedInputError, match="schema_version '2'"):
+            read_submission_ids(path)
+
+    def test_previous_version_is_rejected(self, tmp_path: Path) -> None:
+        record = make_submission("2601.00001") | {"schema_version": "3"}
+        path = write_jsonl(tmp_path / "submissions.jsonl", [record])
+        with pytest.raises(NormalizedInputError, match="supported: 4"):
             read_submission_ids(path)
 
     def test_missing_version_in_entries_is_rejected(self, tmp_path: Path) -> None:

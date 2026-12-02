@@ -224,8 +224,9 @@ aletheia-probe json --mode assess --output-dir results/2601/ data/2601/
 
 Each line is classified like the BibTeX entry it describes: same venue
 fields, preprint check and LaTeX cleanup, and `--require-identifier` works as
-for BibTeX. Entries from `.bbl` files and `\bibitem` text have no entry type
-and get state `unsupported_type`. The tool checks `schema_version` and stops
+for BibTeX. Entries from `\bibitem` text and `thebibliography` have no entry
+type and get state `unsupported_type`; entries from biblatex `.bbl` files have
+one and are classified like BibTeX entries. The tool checks `schema_version` and stops
 on a version it does not know, before it processes any entry. Each output
 record has the fields of a `mass-eval` record and also `arxiv_id`,
 `source_file`, `cited` and `only_nocite` of its entry.
