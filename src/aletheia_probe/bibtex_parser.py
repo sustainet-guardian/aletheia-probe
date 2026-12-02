@@ -237,6 +237,95 @@ _JOURNAL_RE: re.Pattern[str] = re.compile(
 )
 
 
+# LaTeX accent commands: accent -> (base char -> accented char)
+_LATEX_ACCENTS: dict[str, dict[str, str]] = {
+    "^": {  # Circumflex
+        "a": "â",
+        "e": "ê",
+        "i": "î",
+        "o": "ô",
+        "u": "û",
+        "A": "Â",
+        "E": "Ê",
+        "I": "Î",
+        "O": "Ô",
+        "U": "Û",
+    },
+    "'": {  # Acute
+        "a": "á",
+        "e": "é",
+        "i": "í",
+        "o": "ó",
+        "u": "ú",
+        "A": "Á",
+        "E": "É",
+        "I": "Í",
+        "O": "Ó",
+        "U": "Ú",
+        "c": "ć",
+        "n": "ń",
+        "s": "ś",
+        "z": "ź",
+    },
+    "`": {  # Grave
+        "a": "à",
+        "e": "è",
+        "i": "ì",
+        "o": "ò",
+        "u": "ù",
+        "A": "À",
+        "E": "È",
+        "I": "Ì",
+        "O": "Ò",
+        "U": "Ù",
+    },
+    "~": {  # Tilde
+        "a": "ã",
+        "n": "ñ",
+        "o": "õ",
+        "A": "Ã",
+        "N": "Ñ",
+        "O": "Õ",
+    },
+    '"': {  # Umlaut/diaeresis
+        "a": "ä",
+        "e": "ë",
+        "i": "ï",
+        "o": "ö",
+        "u": "ü",
+        "A": "Ä",
+        "E": "Ë",
+        "I": "Ï",
+        "O": "Ö",
+        "U": "Ü",
+    },
+    "c": {  # Cedilla
+        "c": "ç",
+        "C": "Ç",
+    },
+}
+
+
+def _build_latex_accent_substitutions() -> tuple[tuple[re.Pattern[str], str], ...]:
+    """Compile the accent patterns once, in the order they are applied."""
+    substitutions: list[tuple[re.Pattern[str], str]] = []
+    for accent, char_map in _LATEX_ACCENTS.items():
+        for base_char, accented_char in char_map.items():
+            # Braced and non-braced forms, with one or two backslashes:
+            # \^{e}, \^e, \\^{e}, \\^e
+            for pattern in (
+                rf"\\{re.escape(accent)}{{{base_char}}}",
+                rf"\\{re.escape(accent)}{base_char}",
+                rf"\\\\{re.escape(accent)}{{{base_char}}}",
+                rf"\\\\{re.escape(accent)}{base_char}",
+            ):
+                substitutions.append((re.compile(pattern), accented_char))
+    return tuple(substitutions)
+
+
+_LATEX_ACCENT_SUBSTITUTIONS = _build_latex_accent_substitutions()
+
+
 class BibtexParser:
     """Parser for BibTeX files to extract journal information."""
 
@@ -919,87 +1008,11 @@ class BibtexParser:
             "caf\\'e" -> "café"
             "na\\"ive" -> "naïve"
         """
-        # Accent mappings: LaTeX command -> (base_chars -> accented_char)
-        accent_mappings = {
-            "^": {  # Circumflex
-                "a": "â",
-                "e": "ê",
-                "i": "î",
-                "o": "ô",
-                "u": "û",
-                "A": "Â",
-                "E": "Ê",
-                "I": "Î",
-                "O": "Ô",
-                "U": "Û",
-            },
-            "'": {  # Acute
-                "a": "á",
-                "e": "é",
-                "i": "í",
-                "o": "ó",
-                "u": "ú",
-                "A": "Á",
-                "E": "É",
-                "I": "Í",
-                "O": "Ó",
-                "U": "Ú",
-                "c": "ć",
-                "n": "ń",
-                "s": "ś",
-                "z": "ź",
-            },
-            "`": {  # Grave
-                "a": "à",
-                "e": "è",
-                "i": "ì",
-                "o": "ò",
-                "u": "ù",
-                "A": "À",
-                "E": "È",
-                "I": "Ì",
-                "O": "Ò",
-                "U": "Ù",
-            },
-            "~": {  # Tilde
-                "a": "ã",
-                "n": "ñ",
-                "o": "õ",
-                "A": "Ã",
-                "N": "Ñ",
-                "O": "Õ",
-            },
-            '"': {  # Umlaut/diaeresis
-                "a": "ä",
-                "e": "ë",
-                "i": "ï",
-                "o": "ö",
-                "u": "ü",
-                "A": "Ä",
-                "E": "Ë",
-                "I": "Ï",
-                "O": "Ö",
-                "U": "Ü",
-            },
-            "c": {  # Cedilla
-                "c": "ç",
-                "C": "Ç",
-            },
-        }
-
-        # Process each accent type
-        for accent, char_map in accent_mappings.items():
-            for base_char, accented_char in char_map.items():
-                # Handle both braced and non-braced forms
-                # \\^{e} or \\^e (and double backslash variants)
-                for pattern in [
-                    rf"\\{re.escape(accent)}{{{base_char}}}",  # \^{e}
-                    rf"\\{re.escape(accent)}{base_char}",  # \^e
-                    rf"\\\\{re.escape(accent)}{{{base_char}}}",  # \\^{e}
-                    rf"\\\\{re.escape(accent)}{base_char}",  # \\^e
-                ]:
-                    value = re.sub(pattern, accented_char, value)
-
+        # Every accent command starts with a backslash.
+        if "\\" not in value:
+            return value
+        for pattern, accented_char in _LATEX_ACCENT_SUBSTITUTIONS:
+            value = pattern.sub(accented_char, value)
         return value
 
     @staticmethod
