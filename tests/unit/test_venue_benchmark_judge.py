@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
-"""Judgement of the venue benchmark (scripts/venue_resolution_benchmark.py)."""
+"""Judgement and cached-only mode of the venue benchmark
+(scripts/venue_resolution_benchmark.py)."""
 
+import os
 import runpy
 from pathlib import Path
 from typing import Any
@@ -9,7 +11,8 @@ import pytest
 
 
 SCRIPT = Path(__file__).parents[2] / "scripts" / "venue_resolution_benchmark.py"
-judge = runpy.run_path(str(SCRIPT))["_judge"]
+BENCHMARK = runpy.run_path(str(SCRIPT))
+judge = BENCHMARK["_judge"]
 
 
 def match(name: str, *issns: str) -> dict[str, Any]:
@@ -43,3 +46,18 @@ def test_issn_and_title(matches: list[dict[str, Any]], judgement: str) -> None:
 
 def test_unknown_doi() -> None:
     assert judge(None, {"matches": []}) == "no_reference"
+
+
+def test_cached_only_mode_uses_the_synced_doaj_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from aletheia_probe.dispatcher import query_dispatcher
+
+    # Restored after the test: the function patches the global dispatcher
+    for name in ("_get_enabled_backends", "_resolve_identifiers_from_openalex"):
+        monkeypatch.setattr(query_dispatcher, name, getattr(query_dispatcher, name))
+    monkeypatch.setenv("DOAJ_MODE", "remote")
+
+    BENCHMARK["_use_cached_backends_only"]()
+
+    assert os.environ["DOAJ_MODE"] == "local"

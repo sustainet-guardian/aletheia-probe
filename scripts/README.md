@@ -75,8 +75,9 @@ python scripts/venue_resolution_benchmark.py compare results-before.jsonl result
   preprints are skipped. Deterministic for the same input and `--seed`.
 - `reference` caches the Crossref answers, so later runs need no network.
 - `measure` runs the BibTeX venue name through the dispatcher. By default
-  the live API backends and the OpenAlex ISSN lookup are skipped (fast and
-  repeatable); `--with-api` includes them.
+  the live API backends and the OpenAlex ISSN lookup are skipped, and `doaj`
+  answers from the synced DOAJ data (`DOAJ_MODE=local`): fast and
+  repeatable. `--with-api` includes the API backends and the DOAJ API.
 - Judgements: `correct`/`wrong` by ISSN; `plausible`/`doubtful` by name for
   proceedings without ISSN (word overlap with the proceedings title or event
   name, or the event acronym); `not_found`; `no_reference` (DOI unknown to
