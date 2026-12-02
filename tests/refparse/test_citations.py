@@ -80,6 +80,31 @@ def test_include_without_extension_resolves() -> None:
     assert analyze(files).cited_keys == {"p"}
 
 
+def test_subfile_is_followed() -> None:
+    files = {
+        "main.tex": "\\title{T}\\begin{document}\\subfile{sections/intro.tex}\\end{document}",
+        "sections/intro.tex": "\\cite{s}",
+    }
+    assert analyze(files).cited_keys == {"s"}
+
+
+def test_include_ignores_case_when_no_exact_name_exists() -> None:
+    files = {
+        "main.tex": "\\title{T}\\begin{document}\\include{chapter1}\\end{document}",
+        "Chapter1.tex": "\\cite{c}",
+    }
+    assert analyze(files).cited_keys == {"c"}
+
+
+def test_exact_name_is_preferred_over_other_case() -> None:
+    files = {
+        "main.tex": "\\title{T}\\begin{document}\\input{Part}\\end{document}",
+        "Part.tex": "\\cite{exact}",
+        "part.tex": "\\cite{other}",
+    }
+    assert analyze(files).cited_keys == {"exact"}
+
+
 def test_title_with_nested_braces_and_escaped_brace() -> None:
     assert (
         raw_title("\\title{A \\emph{Test} of {Braces}}") == "A \\emph{Test} of {Braces}"
