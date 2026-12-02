@@ -5,17 +5,19 @@ from unittest.mock import patch
 
 import pytest
 
-from aletheia_probe.backends.pubmed import (
-    _CONFIDENCE_MEDLINE,
-    _CONFIDENCE_NLM_CATALOG,
-    PubMedBackend,
-)
+from aletheia_probe.backends.pubmed import PubMedBackend
 from aletheia_probe.enums import AssessmentType, EvidenceType
 from aletheia_probe.models import (
     BackendStatus,
     NormalizedVenueInput,
     QueryInput,
     VenueType,
+)
+from aletheia_probe.updater.sources.pubmed import (
+    CONFIDENCE_MEDLINE as _CONFIDENCE_MEDLINE,
+)
+from aletheia_probe.updater.sources.pubmed import (
+    CONFIDENCE_NLM_CATALOG as _CONFIDENCE_NLM_CATALOG,
 )
 
 
@@ -96,7 +98,7 @@ class TestPubMedBackendConfidence:
         query = _make_query("New England Journal of Medicine", issn="0028-4793")
         raw_data = {
             "journal_name": "New England Journal of Medicine",
-            "metadata": {"is_medline": True},
+            "assessment_confidence": _CONFIDENCE_MEDLINE,
         }
         confidence = backend._calculate_match_confidence(query, raw_data)
         assert confidence == _CONFIDENCE_MEDLINE
@@ -107,13 +109,13 @@ class TestPubMedBackendConfidence:
         query = _make_query("Some NLM Journal")
         raw_data = {
             "journal_name": "Some NLM Journal",
-            "metadata": {"is_medline": False},
+            "assessment_confidence": _CONFIDENCE_NLM_CATALOG,
         }
         confidence = backend._calculate_match_confidence(query, raw_data)
         assert confidence == _CONFIDENCE_NLM_CATALOG
 
-    def test_missing_metadata_defaults_to_nlm_catalog_confidence(self):
-        """Entries without metadata fall back to NLM Catalog confidence."""
+    def test_missing_confidence_defaults_to_nlm_catalog_confidence(self):
+        """Entries without a stored confidence fall back to NLM Catalog confidence."""
         backend = PubMedBackend()
         query = _make_query("Some Journal")
         raw_data = {"journal_name": "Some Journal"}
@@ -138,7 +140,7 @@ class TestPubMedBackendQuery:
             "journal_name": "New England Journal of Medicine",
             "issn": "0028-4793",
             "source": "pubmed_nlm",
-            "metadata": {"is_medline": True},
+            "assessment_confidence": _CONFIDENCE_MEDLINE,
         }
 
         with patch.object(
@@ -162,7 +164,7 @@ class TestPubMedBackendQuery:
             "journal_name": "Acta Crystallographica",
             "issn": "0108-7673",
             "source": "pubmed_nlm",
-            "metadata": {"is_medline": False},
+            "assessment_confidence": _CONFIDENCE_NLM_CATALOG,
         }
 
         with patch.object(
@@ -189,3 +191,43 @@ class TestPubMedBackendQuery:
         assert result.status == BackendStatus.NOT_FOUND
         assert result.assessment is None
         assert result.confidence == 0.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("is_medline", "expected"),
+    [(True, _CONFIDENCE_MEDLINE), (False, _CONFIDENCE_NLM_CATALOG)],
+)
+async def test_synced_entry_keeps_its_confidence(
+    tmp_path, is_medline: bool, expected: float
+) -> None:
+    """The confidence the source sets survives the cache (#1190)."""
+    from aletheia_probe.cache import DataSourceManager, JournalCache
+    from aletheia_probe.cache.schema import init_database
+    from aletheia_probe.cache_sync import AsyncDBWriter
+    from aletheia_probe.normalizer import input_normalizer
+    from aletheia_probe.updater.sources.pubmed import _build_journal_entry
+
+    db_path = tmp_path / "cache.db"
+    init_database(db_path)
+    entry = _build_journal_entry(
+        {
+            "JournalTitle": "The New England journal of medicine",
+            "ISSN (Print)": "0028-4793",
+        },
+        is_medline=is_medline,
+    )
+    assert entry is not None
+    with patch("aletheia_probe.cache_sync.db_writer.DataSourceManager") as dsm_class:
+        dsm_class.return_value = DataSourceManager(db_path)
+        AsyncDBWriter()._batch_write_journals("pubmed_nlm", "legitimate", [entry])
+
+    backend = PubMedBackend()
+    backend.journal_cache = JournalCache(db_path)
+    for query in (
+        input_normalizer.normalize("The New England journal of medicine"),
+        _make_query("The New England journal of medicine", issn="0028-4793"),
+    ):
+        result = await backend.query(query)
+        assert result.status == BackendStatus.FOUND
+        assert result.confidence == pytest.approx(expected)

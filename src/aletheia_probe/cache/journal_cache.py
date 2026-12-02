@@ -226,6 +226,7 @@ class JournalCache(CacheBase):
             query = f"""
                 SELECT DISTINCT j.*,
                        sa.assessment as list_type,
+                       sa.confidence as assessment_confidence,
                        GROUP_CONCAT(DISTINCT jn.name) as all_names,
                        GROUP_CONCAT(DISTINCT jn.venue_key) as name_keys
                 FROM journals j
@@ -350,6 +351,7 @@ class JournalCache(CacheBase):
             if source_data:
                 journal_dict["journal_name"] = journal_dict["display_name"]
                 journal_dict["list_type"] = source_data[0]
+                journal_dict["assessment_confidence"] = source_data[1]
 
         return journal_dict
 

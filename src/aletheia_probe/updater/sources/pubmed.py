@@ -25,6 +25,11 @@ status_logger = get_status_logger()
 _RECORD_DELIMITER = "--------------------------------------------------------"
 _DEFAULT_TIMEOUT_SECONDS = 60
 _DEFAULT_UPDATE_INTERVAL_DAYS = 30
+
+# Confidence of a match: MEDLINE journals meet stricter editorial-vetting
+# criteria than journals that are only in the broader NLM Catalog
+CONFIDENCE_MEDLINE = 0.65
+CONFIDENCE_NLM_CATALOG = 0.50
 _ALLOWED_HOST = "ftp.ncbi.nlm.nih.gov"
 
 
@@ -139,10 +144,10 @@ def _build_journal_entry(
         "issn": issn,
         "eissn": eissn,
         "abbreviations": abbreviations,
-        "metadata": {
-            "is_medline": is_medline,
-            "nlm_id": record.get("NlmId", "").strip() or None,
-        },
+        "assessment_confidence": (
+            CONFIDENCE_MEDLINE if is_medline else CONFIDENCE_NLM_CATALOG
+        ),
+        "metadata": {"nlm_id": record.get("NlmId", "").strip() or None},
     }
 
 
@@ -154,10 +159,10 @@ class PubMedNLMSource(DataSource):
     - ``J_Medline.txt`` — ~5 000 journals indexed in MEDLINE (stricter vetting)
     - ``J_Entrez.txt`` — ~30 000 journals across all NCBI databases (NLM Catalog)
 
-    Journals found in the MEDLINE subset are stored with ``is_medline: True``
-    in their metadata; remaining NLM Catalog journals are stored with
-    ``is_medline: False``.  This flag is used by :class:`PubMedBackend` to
-    apply a lower confidence score for less-vetted entries.
+    Journals found in the MEDLINE subset are stored with the confidence
+    ``CONFIDENCE_MEDLINE``, remaining NLM Catalog journals with the lower
+    ``CONFIDENCE_NLM_CATALOG``; :class:`PubMedBackend` returns it with
+    each match.
     """
 
     def __init__(self) -> None:
