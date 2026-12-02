@@ -95,41 +95,40 @@ class PredatoryJournalsSource(DataSource):
     async def fetch_data(self) -> list[dict[str, Any]]:
         """Fetch predatory journals and publishers data.
 
+        The list is complete only with both sheets: if one fails or has no
+        entry, nothing is returned, so the sync reports a failure and keeps
+        the cached list instead of replacing it with a part.
+
         Returns:
-            List of dictionaries with journal/publisher information
+            List of dictionaries with journal/publisher information, or an
+            empty list if a sheet could not be fetched
         """
         all_entries = []
         status_logger.info(f"    {self.get_name()}: Starting data fetch")
 
         async with ClientSession(timeout=self.timeout, trust_env=True) as session:
-            # Fetch journals list
-            try:
-                journals_url = str(self.sources["journals"]["fallback_url"])
-                journals = await self._fetch_google_sheet(
-                    session, "journals", journals_url
-                )
-                all_entries.extend(journals)
+            for sheet_type in ("journals", "publishers"):
+                page_url = str(self.sources[sheet_type]["fallback_url"])
+                try:
+                    entries = await self._fetch_google_sheet(
+                        session, sheet_type, page_url
+                    )
+                except (ClientError, asyncio.TimeoutError, ValueError) as e:
+                    status_logger.error(
+                        f"    {self.get_name()}: Failed to fetch {sheet_type} - "
+                        f"{describe_exception(e)}; the cached list is kept"
+                    )
+                    return []
+                if not entries:
+                    status_logger.error(
+                        f"    {self.get_name()}: No entries in the {sheet_type} "
+                        "sheet; the cached list is kept"
+                    )
+                    return []
+                all_entries.extend(entries)
                 status_logger.info(
-                    f"    {self.get_name()}: Retrieved {len(journals)} journal entries"
-                )
-            except (ClientError, asyncio.TimeoutError) as e:
-                status_logger.error(
-                    f"    {self.get_name()}: Failed to fetch journals - {describe_exception(e)}"
-                )
-
-            # Fetch publishers list
-            try:
-                publishers_url = str(self.sources["publishers"]["fallback_url"])
-                publishers = await self._fetch_google_sheet(
-                    session, "publishers", publishers_url
-                )
-                all_entries.extend(publishers)
-                status_logger.info(
-                    f"    {self.get_name()}: Retrieved {len(publishers)} publisher entries"
-                )
-            except (ClientError, asyncio.TimeoutError) as e:
-                status_logger.error(
-                    f"    {self.get_name()}: Failed to fetch publishers - {describe_exception(e)}"
+                    f"    {self.get_name()}: Retrieved {len(entries)} "
+                    f"{sheet_type} entries"
                 )
 
         # Remove duplicates based on normalized name
@@ -152,38 +151,23 @@ class PredatoryJournalsSource(DataSource):
 
         Returns:
             List of parsed entries
+
+        Raises:
+            ValueError: If the sheet URL cannot be discovered, the sheet
+                answers with an HTTP status other than 200, or its CSV
+                cannot be parsed
+            ClientError: On a network error
+            asyncio.TimeoutError: On a timeout
         """
-        entries = []
+        csv_url = await self._discover_sheet_url(session, page_url)
+        if not csv_url:
+            raise ValueError(f"no {sheet_type} sheet URL found on {page_url}")
 
-        try:
-            # First, try to discover the Google Sheet URL from the page
-            csv_url = await self._discover_sheet_url(session, page_url)
-
-            if csv_url:
-                # Fetch the CSV data
-                async with session.get(csv_url) as response:
-                    if response.status == 200:
-                        csv_content = await response.text()
-                        entries = self._parse_csv(csv_content, sheet_type)
-                    else:
-                        status_logger.warning(
-                            f"    {self.get_name()}: HTTP {response.status} from CSV URL"
-                        )
-            else:
-                status_logger.warning(
-                    f"    {self.get_name()}: Could not discover sheet URL from page"
-                )
-
-        except asyncio.TimeoutError:
-            status_logger.error(
-                f"    {self.get_name()}: Timeout fetching {sheet_type} sheet"
-            )
-        except ClientError as e:
-            status_logger.error(
-                f"    {self.get_name()}: Error fetching {sheet_type} sheet - {describe_exception(e)}"
-            )
-
-        return entries
+        async with session.get(csv_url) as response:
+            if response.status != 200:
+                raise ValueError(f"HTTP {response.status} from the {sheet_type} sheet")
+            csv_content = await response.text()
+        return self._parse_csv(csv_content, sheet_type)
 
     async def _discover_sheet_url(
         self, session: ClientSession, page_url: str
@@ -232,6 +216,9 @@ class PredatoryJournalsSource(DataSource):
 
         Returns:
             List of parsed entries
+
+        Raises:
+            ValueError: If the CSV cannot be parsed
         """
         entries = []
 
@@ -247,10 +234,11 @@ class PredatoryJournalsSource(DataSource):
                 if entry:
                     entries.append(entry)
 
-        except (csv.Error, ValueError, TypeError) as e:
-            status_logger.error(
-                f"    {self.get_name()}: Error parsing CSV for {sheet_type} - {describe_exception(e)}"
-            )
+        except (csv.Error, TypeError) as e:
+            # A sheet read only in part is not the sheet
+            raise ValueError(
+                f"cannot parse the {sheet_type} sheet: {describe_exception(e)}"
+            ) from e
 
         return entries
 
