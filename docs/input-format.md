@@ -1,4 +1,4 @@
-# Input format: normalized bibliography records (schema version 3)
+# Input format: normalized bibliography records (schema version 4)
 
 This document describes the JSON Lines input that aletheia-probe reads for
 bibliography entries that were extracted outside the tool. The tool reads
@@ -21,7 +21,7 @@ once per file. Merging is not part of the format.
 
 ## Versioning
 
-Every line has a `schema_version` field. The current value is `"3"`.
+Every line has a `schema_version` field. The current value is `"4"`.
 
 - A reader must check `schema_version` and reject a value it does not know.
 - A change that adds, renames or removes a field needs a new
@@ -38,33 +38,36 @@ Every line has a `schema_version` field. The current value is `"3"`.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | string | `"3"` |
-| `arxiv_id` | string | Identifier of the submission, e.g. `2601.23279` |
+| `schema_version` | string | `"4"` |
+| `arxiv_id` | string | Identifier of the submission, e.g. `2601.23279`. For a PDF-only member the identifier has no `.pdf` suffix. |
 | `source_archive` | string | Name of the tar archive that contains the submission |
-| `source_member` | string | Name of the member file of the submission, e.g. `2601.23279.gz` |
+| `source_member` | string | Name of the member file of the submission, e.g. `2601.23279.gz`, or `2601.00001.pdf.gz` for a PDF-only member |
+| `source_member_sha256` | string | SHA-256 of the member file as it is in the archive |
 | `main_tex` | string or null | Main TeX file, or `null` |
 | `main_tex_candidates` | list of strings | All TeX files with `\begin{document}` |
 | `title_raw` | string or null | Title as written in the source |
 | `title_plain` | string or null | Title without LaTeX commands |
-| `flags` | object | `nocite_star`, `multi_begin_document`, `multi_bibtex`, `multi_bibitem` (booleans) |
+| `flags` | object | `nocite_star`, `multi_begin_document`, `multi_bibtex`, `multi_bibitem` (booleans). All `false` if the member has no TeX sources. |
 | `source_kind` | string | `bbl`, `bib`, `both` or `none` |
 | `counts` | object or null | Counts as defined in the study's counting rules; `null` where not measured |
 | `file_sha256` | object | SHA-256 of each source file, keyed by file name |
+| `files` | list of objects | One object per bibliography file: `file`, `kind` (`bib`, `bbl_biblatex`, `bbl_bibitem` or `tex_bibitem`), `entries` (count), `error` (string or `null`) |
+| `tex_files_used` | list of strings | TeX files reached from the main file by `\input`, `\include` or `\subfile`. All TeX files if there is no main file. |
 | `extractor_version`, `parser_version` | string | Versions of the extractor and the parser |
 | `member_class` | string | `tex`, `pdf_only`, `unreadable` or `no_sources` |
-| `error` | string or null | Only for read errors |
+| `error` | string or null | Read error of the member, or `null`. Always present. |
 
 ## `entries.jsonl`
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | string | `"3"` |
+| `schema_version` | string | `"4"` |
 | `arxiv_id` | string | Identifier of the submission (links to `submissions.jsonl`) |
 | `source_file` | string | Name of the bibliography file, e.g. `refs.bib` or `main.bbl` |
 | `key` | string | Citation key |
 | `cited` | boolean | `true` if a citation command names the key |
 | `only_nocite` | boolean | `true` if the key is named only by `\nocite` |
-| `entry_type` | string or null | BibTeX entry type in lower case, e.g. `article`; `null` for entries from `.bbl` and `\bibitem` text |
+| `entry_type` | string or null | Entry type in lower case, e.g. `article`. Set for `.bib` entries and for biblatex `.bbl` entries (from `\entry`). `null` for `\bibitem` text and for `thebibliography`. |
 | `fields` | object | Field values (see below) |
 | `field_origin` | object | Origin of each field: `structured`, `markup`, `macro`, `heuristic`, `pattern` or `absent` |
 | `identity_basis` | string | `doi`, `issn`, `arxiv`, `name_only` or `none` |
@@ -96,8 +99,18 @@ For entries from `.bbl` and `\bibitem` text (`.bbl` or `thebibliography`) the Bi
 `eprint`, `archiveprefix`) are `null`.
 
 Note on values: core fields are cleaned of LaTeX markup when they are
-extracted. The BibTeX-only fields are raw BibTeX text. The tool applies its
-own LaTeX cleanup when it reads them, as it does for BibTeX input.
+extracted. The cleanup removes braces, `~` and the escapes `\&`, `\%`, `\_`,
+`\$`, `\#`; it turns accent commands into the accented letter (for example
+`\"u` becomes `ü`, `\'\i` becomes `í`); and it turns `\ss`, `\o`, `\O`,
+`\ae`, `\AE`, `\oe`, `\OE`, `\aa`, `\AA`, `\l`, `\L` into the letter they
+stand for. Other macros stay as they are. The BibTeX-only fields are raw
+BibTeX text. The tool applies its own LaTeX cleanup when it reads them, as it
+does for BibTeX input.
+
+`authors` is `null` when the entry has no author names (never an empty string).
+
+For `\bibitem` text, `title` and `booktitle` are not extracted yet; they are
+`null` with origin `absent`.
 
 ## How the tool uses the fields
 
