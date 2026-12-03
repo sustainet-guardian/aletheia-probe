@@ -597,6 +597,13 @@ Key behavior:
    - External API failures are non-fatal (execution continues), but unresolved ISSN mappings are not promoted to strong candidates.
    - An ISSN resolved by name through OpenAlex is used for that assessment only and never written to the cache, so the result of an input does not depend on earlier assessments.
 
+4. **Venue of the cited DOI** (`bibtex`, `mass-eval`, `json`)
+   - For a journal entry with a DOI, the tool asks OpenAlex for the venue of the cited work (up to 50 DOIs per request), and Crossref for DOIs that OpenAlex does not know or knows only in a repository such as arXiv. `OPENALEX_MODE` and `CROSSREF_MODE` select the API or the local platform.
+   - The ISSNs of that venue are passed to the backends like an ISSN of the entry, so an entry whose venue name does not resolve can still be assessed by its DOI.
+   - If the venue name resolves to a venue whose ISSNs share none with the DOI's venue, the assessment is blocked (`INSUFFICIENT_DATA`) with the reason "DOI venue mismatch" and the result has `doi_venue_conflict` set: either the citation names the wrong venue or the DOI belongs to another journal (e.g. a hijacked journal).
+   - Conference entries are left out: the DOI of a proceedings paper often names a book series (e.g. LNCS), not the conference.
+   - Answers are cached in the `doi_venues` table (180 days; 30 days for DOIs that no source knows).
+
 ## Article Retraction Checking
 
 The article retraction checking system identifies retracted academic publications by their DOI and integrates retraction data into assessment results. This helps users identify potentially problematic articles in their bibliographies and provides journal-level retraction statistics as quality indicators.

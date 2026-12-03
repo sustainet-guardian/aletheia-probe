@@ -442,6 +442,56 @@ class OpenAlexClient:
                         f"OpenAlex API returned status {response.status} for source {source_id}"
                     )
 
+    @async_retry_with_backoff(
+        max_retries=3,
+        initial_delay=1.0,
+        max_delay=30.0,
+        exceptions=(RateLimitError, aiohttp.ClientError, asyncio.TimeoutError),
+    )
+    async def get_works_by_dois(self, dois: list[str]) -> list[dict[str, Any]]:
+        """Get the works with the given DOIs (at most 100, OR filter).
+
+        Args:
+            dois: Normalized DOIs without "|" (the filter separator)
+
+        Returns:
+            The works OpenAlex knows, each with ``doi`` and ``primary_location``
+        """
+        if not dois:
+            return []
+        async with self.semaphore:
+            url = f"{self.BASE_URL}/works"
+            params = self._with_auth_params(
+                {
+                    "filter": "doi:" + "|".join(dois),
+                    "select": "doi,primary_location",
+                    "per-page": len(dois),
+                }
+            )
+
+            if not self.session:
+                self.session = aiohttp.ClientSession(
+                    headers=self.headers,
+                    timeout=aiohttp.ClientTimeout(total=300),
+                    trust_env=True,
+                )
+
+            async with self.session.get(url, params=params) as response:
+                if response.status == 200:
+                    data = await response.json()
+                    return [dict(work) for work in data.get("results", [])]
+                if response.status == 429:
+                    retry_after = response.headers.get("Retry-After")
+                    retry_seconds = int(retry_after) if retry_after else None
+                    raise RateLimitError(
+                        message="OpenAlex rate limit hit",
+                        retry_after=retry_seconds,
+                        backend_name="openalex",
+                    )
+                raise aiohttp.ClientError(
+                    f"OpenAlex API returned status {response.status} for a DOI batch"
+                )
+
     async def enrich_journal_data(
         self, journal_name: str, issn: str | None = None, eissn: str | None = None
     ) -> dict[str, Any] | None:

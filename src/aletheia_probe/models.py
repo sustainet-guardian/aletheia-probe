@@ -49,6 +49,15 @@ class BackendStatus(str, Enum):
     TIMEOUT = "timeout"
 
 
+class DoiVenue(BaseModel):
+    """The venue that a source gives for a DOI."""
+
+    doi: str = Field(..., description="Normalized DOI (lower case, no prefix)")
+    venue_name: str | None = Field(None, description="Venue name of the work")
+    issns: list[str] = Field(default_factory=list, description="ISSNs of the venue")
+    source: str = Field(..., description="Source of the answer (openalex, crossref)")
+
+
 class NormalizedVenueInput(BaseModel):
     """Minimal normalization payload passed to backends."""
 
@@ -63,6 +72,10 @@ class NormalizedVenueInput(BaseModel):
     aliases: list[str] = Field(default_factory=list, description="Known aliases")
     input_identifiers: dict[str, str] = Field(
         default_factory=dict, description="Identifiers extracted directly from input"
+    )
+    doi_venue_conflict: bool = Field(
+        False,
+        description="The ISSNs of the cited work's DOI do not match the venue name",
     )
 
 
@@ -88,6 +101,11 @@ class QueryInput(BaseModel):
     # BibTeX entry. Backends may use them for article-specific evidence.
     url: str | None = Field(None, description="URL of the cited article")
     doi: str | None = Field(None, description="DOI of the cited article")
+    doi_venue: DoiVenue | None = Field(
+        None,
+        description="Venue of the cited article according to its DOI; its "
+        "ISSNs are part of the input identifiers",
+    )
 
 
 class BackendResult(BaseModel):
@@ -186,6 +204,11 @@ class AssessmentResult(BaseModel):
     )
     venue_type: VenueType = Field(
         VenueType.UNKNOWN, description="Detected venue type (journal, conference, etc.)"
+    )
+    doi_venue_conflict: bool = Field(
+        False,
+        description="The DOI of the cited article belongs to another venue "
+        "than the venue name (the assessment is blocked)",
     )
 
 

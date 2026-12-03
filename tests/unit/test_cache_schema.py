@@ -67,6 +67,7 @@ class TestCacheSchema:
             "source_updates",
             "assessment_cache",
             "article_retractions",
+            "doi_venues",
             "openalex_cache",
             "acronym_venues",
             "acronym_venue_keys",

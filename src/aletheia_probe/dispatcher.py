@@ -232,8 +232,12 @@ class QueryDispatcher:
         if not primary_name and not (selected_issn or selected_eissn):
             failure_reason = "Normalization did not resolve a name or identifier"
 
-        input_ids = {value for value in query_identifiers.values() if value}
-        if primary_name and input_ids:
+        doi_venue = query_input.doi_venue
+        doi_ids = set(doi_venue.issns) if doi_venue else set()
+        # Identifiers the entry itself gives; those of its DOI are checked apart.
+        input_ids = {value for value in query_identifiers.values() if value} - doi_ids
+        doi_venue_conflict = False
+        if primary_name and (input_ids or doi_ids):
             resolved_ids: set[str] = set()
             for candidate in lookup_result.candidates:
                 if candidate.normalized_name != primary_name:
@@ -243,11 +247,18 @@ class QueryDispatcher:
                 if candidate.eissn:
                     resolved_ids.add(candidate.eissn)
 
-            if resolved_ids and input_ids.isdisjoint(resolved_ids):
+            if resolved_ids and input_ids and input_ids.isdisjoint(resolved_ids):
                 consistency_errors.append(
                     "Input mismatch: provided identifier(s) "
                     f"{sorted(input_ids)} do not match '{primary_name}' "
                     f"(resolved identifiers: {sorted(resolved_ids)})"
+                )
+            if doi_venue and resolved_ids and doi_ids.isdisjoint(resolved_ids):
+                doi_venue_conflict = True
+                consistency_errors.append(
+                    "DOI venue mismatch: the cited DOI belongs to "
+                    f"'{doi_venue.venue_name}' {sorted(doi_ids)}, not to "
+                    f"'{primary_name}' (resolved identifiers: {sorted(resolved_ids)})"
                 )
 
         if consistency_errors:
@@ -262,6 +273,7 @@ class QueryDispatcher:
             eissn=selected_eissn,
             aliases=lookup_result.aliases,
             input_identifiers=query_identifiers,
+            doi_venue_conflict=doi_venue_conflict,
         )
         return normalized_venue, failure_reason
 
@@ -292,6 +304,10 @@ class QueryDispatcher:
             acronym_expanded_from=query_input.acronym_expanded_from,
             acronym_expansion_used=bool(query_input.acronym_expanded_from),
             venue_type=query_input.venue_type,
+            doi_venue_conflict=bool(
+                query_input.normalized_venue
+                and query_input.normalized_venue.doi_venue_conflict
+            ),
         )
 
     async def _enrich_query_identifiers(self, query_input: QueryInput) -> QueryInput:

@@ -307,3 +307,43 @@ def test_dedupe_key_separates_entries_with_other_issns() -> None:
     assert key("Nature", VenueType.JOURNAL, ("1476-4687", "0028-0836")) == key(
         " nature ", VenueType.JOURNAL, ("0028-0836", "1476-4687")
     )
+
+
+def test_doi_venue_issns_are_part_of_query_and_record(tmp_path: Path) -> None:
+    from aletheia_probe.models import DoiVenue
+
+    entry = BibtexEntry(
+        key="k",
+        journal_name="Nature",
+        entry_type="article",
+        venue_type=VenueType.JOURNAL,
+        doi="10.1038/x",
+    )
+    venue = DoiVenue(
+        doi="10.1038/x", venue_name="Nature", issns=["0028-0836"], source="openalex"
+    )
+
+    query_input = mass_eval._entry_query_input(entry, venue)
+    record = mass_eval._build_assess_record(
+        tmp_path / "a.bib",
+        entry,
+        AssessmentResult(
+            input_query="Nature",
+            assessment=AssessmentType.UNKNOWN,
+            confidence=0.0,
+            overall_score=0.0,
+            backend_results=[],
+            reasoning=[],
+            processing_time=0.0,
+            doi_venue_conflict=True,
+        ),
+        venue,
+    )
+
+    assert mass_eval._query_issns(query_input) == ("0028-0836",)
+    assert record["doi_venue"] == {
+        "venue_name": "Nature",
+        "issns": ["0028-0836"],
+        "source": "openalex",
+    }
+    assert record["doi_venue_conflict"] is True
