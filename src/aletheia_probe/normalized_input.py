@@ -42,6 +42,11 @@ _BIBTEX_FIELD_NAMES: tuple[str, ...] = (
     "eprint",
 )
 
+# A line without entry type (``\bibitem`` text) is read as a journal article
+# when its journal comes from markup or a journal macro (docs/input-format.md).
+_INFERRED_ENTRY_TYPE = "article"
+_JOURNAL_ORIGINS_FOR_INFERRED_TYPE = frozenset({"markup", "macro"})
+
 
 class NormalizedInputError(ValueError):
     """The input does not follow the normalized record format."""
@@ -204,13 +209,16 @@ def entry_from_record(
 
     entry_type = record.get("entry_type")
     if not isinstance(entry_type, str) or not entry_type:
+        entry_type = inferred_entry_type(record)
+    if entry_type is None:
         title = fields.get("title")
         return BibtexEntry(
             key=key,
             entry_type="",
             title=title if isinstance(title, str) else None,
             state="unsupported_type",
-            state_reason="Entry has no BibTeX entry type (.bbl or \\bibitem text)",
+            state_reason="Entry has no BibTeX entry type and no journal from "
+            "markup or a journal macro (\\bibitem text)",
         )
 
     return BibtexParser.classify_entry(
@@ -218,13 +226,46 @@ def entry_from_record(
     )
 
 
-def record_extras(record: dict[str, Any]) -> dict[str, Any]:
-    """Fields of a line that are copied unchanged to the output record."""
+def inferred_entry_type(record: dict[str, Any]) -> str | None:
+    """Entry type for a line without one, or None if it cannot be inferred.
+
+    A ``\\bibitem`` line whose journal comes from markup or a journal macro
+    is read as a journal article; other lines without entry type are not
+    assessed.
+    """
+    if record.get("entry_type"):
+        return None
+    fields = record.get("fields")
+    origins = record.get("field_origin")
+    if not isinstance(fields, dict) or not isinstance(origins, dict):
+        return None
+    if _field_text(fields.get("journal")) is None:
+        return None
+    if origins.get("journal") not in _JOURNAL_ORIGINS_FOR_INFERRED_TYPE:
+        return None
+    return _INFERRED_ENTRY_TYPE
+
+
+def record_extras(record: dict[str, Any], entry: BibtexEntry) -> dict[str, Any]:
+    """Fields of a line that are added to its output record.
+
+    ``arxiv_id``, ``source_file``, ``cited`` and ``only_nocite`` are copied
+    unchanged. ``entry_type_inferred`` is true if the line has no entry type
+    and was read as a journal article. ``venue_origin`` is the
+    ``field_origin`` of the field the venue name was taken from (null if
+    there is no venue name).
+    """
+    origins = record.get("field_origin")
+    venue_origin = None
+    if entry.venue_field and isinstance(origins, dict):
+        venue_origin = origins.get(entry.venue_field)
     return {
         "arxiv_id": record.get("arxiv_id"),
         "source_file": record.get("source_file"),
         "cited": record.get("cited"),
         "only_nocite": record.get("only_nocite"),
+        "entry_type_inferred": inferred_entry_type(record) is not None,
+        "venue_origin": venue_origin,
     }
 
 
@@ -237,7 +278,10 @@ def load_unit(
     """
     records = read_unit_records(entries_path, unit)
     entries = [entry_from_record(r, require_identifier) for r in records]
-    return entries, [record_extras(r) for r in records]
+    return entries, [
+        record_extras(record, entry)
+        for record, entry in zip(records, entries, strict=True)
+    ]
 
 
 __all__ = [
@@ -248,6 +292,7 @@ __all__ = [
     "NormalizedInputError",
     "entry_from_record",
     "index_entry_units",
+    "inferred_entry_type",
     "load_unit",
     "read_submission_ids",
     "read_unit_records",

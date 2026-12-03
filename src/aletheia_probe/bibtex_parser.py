@@ -708,11 +708,12 @@ class BibtexParser:
             entry_type_lower = entry.type.lower()
             no_venue_reason: str = "No venue name could be extracted"
 
+            venue: tuple[str, str] | None
             if entry_type_lower in _conference_types:
-                venue_name = BibtexParser._extract_conference_name(entry)
+                venue = BibtexParser._extract_conference_name(entry)
                 no_venue_reason = "No booktitle/title field found in conference entry"
             elif entry_type_lower in _journal_types:
-                venue_name = BibtexParser._extract_journal_name(entry)
+                venue = BibtexParser._extract_journal_name(entry)
                 no_venue_reason = "No journal/journaltitle field found in journal entry"
             else:
                 return BibtexEntry(
@@ -723,7 +724,7 @@ class BibtexParser:
                     state_reason=f"Entry type '{entry.type}' is not supported for venue analysis",
                 )
 
-            if not venue_name:
+            if not venue:
                 detail_logger.debug(
                     f"Entry '{entry_key}' has no venue name: {no_venue_reason}"
                 )
@@ -735,12 +736,14 @@ class BibtexParser:
                     state_reason=no_venue_reason,
                 )
 
+            venue_name, venue_field = venue
             # Detect venue type
             venue_type = BibtexParser._detect_venue_type(entry, venue_name)
 
             return BibtexEntry(
                 key=entry_key,
                 journal_name=venue_name,
+                venue_field=venue_field,
                 entry_type=entry.type,
                 venue_type=venue_type,
                 title=BibtexParser._get_field_safely(entry, "title"),
@@ -767,7 +770,7 @@ class BibtexParser:
             )
 
     @staticmethod
-    def _extract_journal_name(entry: Entry) -> str | None:
+    def _extract_journal_name(entry: Entry) -> tuple[str, str] | None:
         """Extract journal name from a BibTeX entry.
 
         Only extracts journal names from entry types that represent journal publications.
@@ -777,7 +780,7 @@ class BibtexParser:
             entry: BibTeX entry
 
         Returns:
-            Journal name if found, None otherwise
+            (journal name, field it was taken from) if found, None otherwise
         """
         # Entry types that should have journals (actual journal publications)
         journal_entry_types = {
@@ -797,12 +800,12 @@ class BibtexParser:
         for field in journal_fields:
             journal_name = BibtexParser._get_field_safely(entry, field)
             if journal_name:
-                return journal_name
+                return journal_name, field
 
         return None
 
     @staticmethod
-    def _extract_conference_name(entry: Entry) -> str | None:
+    def _extract_conference_name(entry: Entry) -> tuple[str, str] | None:
         """Extract conference name from a BibTeX @inproceedings entry.
 
         Prioritizes series name over full booktitle. The name is returned as
@@ -814,7 +817,7 @@ class BibtexParser:
             entry: BibTeX entry
 
         Returns:
-            Conference name if found, None otherwise
+            (conference name, field it was taken from) if found, None otherwise
         """
         # Priority 1: Try series field first (most reliable for recurring conferences)
         series = BibtexParser._get_field_safely(entry, "series")
@@ -822,21 +825,21 @@ class BibtexParser:
             # Remove common artifacts (quotes, extra spaces)
             series = series.strip("'\"").strip()
             if series:
-                return series
+                return series, "series"
 
         # Priority 2: Try to extract from booktitle
         booktitle = BibtexParser._get_field_safely(entry, "booktitle")
         if booktitle:
             booktitle = re.sub(r"\s+", " ", booktitle).strip()
             if booktitle:
-                return booktitle
+                return booktitle, "booktitle"
 
         # Priority 3: Fallback to organization
         organization = BibtexParser._get_field_safely(entry, "organization")
         if organization:
             organization = re.sub(r"\s+", " ", organization).strip()
             if organization:
-                return organization
+                return organization, "organization"
 
         return None
 

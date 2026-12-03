@@ -220,6 +220,11 @@ class BibtexEntry(BaseModel):
 
     key: str = Field(..., description="BibTeX entry key")
     journal_name: str = Field("", description="Extracted journal or conference name")
+    venue_field: str | None = Field(
+        None,
+        description="Field the venue name was taken from (journal, journaltitle, "
+        "series, booktitle or organization)",
+    )
     entry_type: str = Field(
         ..., description="BibTeX entry type (article, inproceedings, etc.)"
     )
