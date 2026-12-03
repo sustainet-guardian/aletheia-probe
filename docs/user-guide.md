@@ -497,9 +497,6 @@ backends:
     enabled: true
     weight: 0.7
     timeout: 15
-    config:
-      gitlab_base_url: "https://gitlab.com"
-      project_id: "your_project_id"
 ```
 
 ## Venue Acronym Management

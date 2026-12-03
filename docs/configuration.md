@@ -118,15 +118,11 @@ backends:
     timeout: 10
     rate_limit: 60
     config:
-      api_base_url: "https://doaj.org/api/v1"
-      search_fields: ["title", "issn", "eissn"]
-      require_seal: false    # Require DOAJ Seal for legitimacy
+      cache_ttl_hours: 24    # Lifetime of cached results
 ```
 
 **Parameters**:
-- `api_base_url`: DOAJ API endpoint
-- `search_fields`: Fields to search in DOAJ
-- `require_seal`: Whether DOAJ Seal is required for positive assessment
+- `cache_ttl_hours`: Hours a cached DOAJ API result stays valid (default 24)
 
 ### Beall's List Backend
 
@@ -136,16 +132,9 @@ backends:
     enabled: true
     weight: 0.8
     timeout: 5
-    config:
-      list_sources:
-        - "bealls_list_journals.csv"
-        - "bealls_list_publishers.csv"
-      match_threshold: 0.8   # String similarity threshold
 ```
 
-**Parameters**:
-- `list_sources`: CSV files containing predatory journal/publisher lists
-- `match_threshold`: Minimum similarity score for matches (0.0-1.0)
+This backend has no backend-specific `config` options.
 
 ### Retraction Watch Backend
 
@@ -155,18 +144,9 @@ backends:
     enabled: true
     weight: 0.7
     timeout: 15
-    config:
-      gitlab_base_url: "https://gitlab.com"
-      project_id: "your_project_id"
-      retraction_threshold: 0.005  # 0.5% retraction rate threshold
-      min_publications: 100        # Minimum publications for analysis
 ```
 
-**Parameters**:
-- `gitlab_base_url`: GitLab instance URL
-- `project_id`: GitLab project containing retraction data
-- `retraction_threshold`: Retraction rate above which journal is flagged
-- `min_publications`: Minimum publication count for statistical significance
+This backend has no backend-specific `config` options.
 
 ### Algerian Ministry Backend
 
@@ -176,19 +156,9 @@ backends:
     enabled: true
     weight: 1.2
     timeout: 10
-    config:
-      whitelist_file: "algerian_ministry_whitelist.csv"
-      blacklist_file: "algerian_ministry_blacklist.csv"
-      category_weights:
-        "Category A": 1.0
-        "Category B": 0.8
-        "Category C": 0.6
 ```
 
-**Parameters**:
-- `whitelist_file`: CSV file with approved journals
-- `blacklist_file`: CSV file with disapproved journals
-- `category_weights`: Weights for different journal categories
+This backend has no backend-specific `config` options.
 
 ### PredatoryJournals.com Backend
 
@@ -612,20 +582,14 @@ backends:
   doaj:
     enabled: true
     weight: 1.5
-    config:
-      require_seal: true
 
   bealls:
     enabled: true
     weight: 1.0
-    config:
-      match_threshold: 0.9
 
   retraction_watch:
     enabled: true
     weight: 1.0
-    config:
-      retraction_threshold: 0.003  # Stricter 0.3% threshold
 
 heuristics:
   confidence_threshold: 0.8        # Higher confidence required
@@ -649,8 +613,6 @@ backends:
   doaj:
     enabled: true
     timeout: 30
-    config:
-      api_base_url: "http://localhost:8000/api/v1"  # Local test server
 
 cache:
   auto_sync: false                 # Manual control over data updates
@@ -676,8 +638,6 @@ backends:
   algerian_ministry:              # Or other institutional backend
     enabled: true
     weight: 1.5                   # Higher weight for institutional policy
-    config:
-      whitelist_file: "/etc.aletheia-probe/university-approved.csv"
 
   bealls:
     enabled: true
