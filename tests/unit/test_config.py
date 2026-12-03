@@ -10,7 +10,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from aletheia_probe.config import AppConfig, ConfigManager
+from aletheia_probe.config import AppConfig, CacheConfig, ConfigManager
 from aletheia_probe.constants import (
     DEFAULT_BACKEND_TIMEOUT,
     DEFAULT_BACKEND_WEIGHT,
@@ -287,24 +287,22 @@ class TestConfigManager:
         assert parsed["heuristics"]["confidence_threshold"] == 0.7
         assert parsed["output"]["format"] == "yaml"
 
-    def test_find_config_file_priority(self, tmp_path) -> None:
-        """Test configuration file search priority."""
-        # Create config files in different locations
-        local_config = tmp_path / ".aletheia-probe" / "config.yaml"
-        local_config.parent.mkdir()
-        local_config.write_text("backends: {}")
+    def test_find_config_file_in_config_dir(self, tmp_path, monkeypatch) -> None:
+        """config.yaml is read from the configuration directory only (#1173)."""
+        home = tmp_path / "home"
+        monkeypatch.setenv("ALETHEIA_PROBE_HOME", str(home))
+        # A config.yaml in the working directory is not read
+        (tmp_path / "config.yaml").write_text("backends: {}")
+        assert ConfigManager().config_path is None
 
-        project_config = tmp_path / "config" / "config.yaml"
-        project_config.parent.mkdir()
-        project_config.write_text("backends: {}")
+        home.mkdir()
+        (home / "config.yaml").write_text("backends: {}")
+        assert ConfigManager().config_path == home / "config.yaml"
 
-        root_config = tmp_path / "config.yaml"
-        root_config.write_text("backends: {}")
-
-        with patch("pathlib.Path.cwd", return_value=tmp_path):
-            manager = ConfigManager()
-            # Should find the highest priority file
-            assert manager.config_path == local_config
+    def test_cache_db_path_defaults_to_data_dir(self, tmp_path, monkeypatch) -> None:
+        """The default cache database is in the data directory (#1173)."""
+        monkeypatch.setenv("ALETHEIA_PROBE_HOME", str(tmp_path / "home"))
+        assert CacheConfig().db_path == str(tmp_path / "home" / "cache.db")
 
     def test_get_default_config_with_all_backends(self, temp_config_file) -> None:
         """Test getting default configuration with all available backends."""

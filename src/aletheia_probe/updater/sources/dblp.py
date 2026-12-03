@@ -24,6 +24,7 @@ from ...config import get_config_manager
 from ...enums import AssessmentType
 from ...logging_config import describe_exception, get_detail_logger, get_status_logger
 from ...normalizer import input_normalizer, venue_key
+from ...paths import download_dir
 from ...venue_names import (
     booktitle_acronym,
     is_acronym,
@@ -132,7 +133,7 @@ class DblpVenueSource(DataSource):
         )
 
         if data_dir is None:
-            data_dir = Path.cwd() / ".aletheia-probe" / "dblp"
+            data_dir = download_dir() / "dblp"
         self.data_dir = data_dir
         self.dump_path = self.data_dir / "dblp.xml.gz"
 

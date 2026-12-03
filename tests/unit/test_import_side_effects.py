@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Importing the packages must not create files in the working directory (#1174)."""
 
+import os
 import sqlite3
 import subprocess
 import sys
@@ -31,6 +32,7 @@ def test_import_ignores_an_outdated_cache(tmp_path: Path) -> None:
     subprocess.run(
         [sys.executable, "-c", "import aletheia_probe, aletheia_acronyms.cli"],
         cwd=workdir,
+        env={**os.environ, "ALETHEIA_PROBE_HOME": str(cache_dir)},
         check=True,
     )
     assert [p.name for p in cache_dir.iterdir()] == ["cache.db"]

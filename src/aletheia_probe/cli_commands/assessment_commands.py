@@ -4,6 +4,7 @@
 import click
 
 from ..models import VenueType
+from ..paths import state_dir
 from .context import CoreCommandContext
 
 
@@ -132,8 +133,8 @@ def register_assessment_commands(
     @click.option(
         "--state-file",
         type=click.Path(dir_okay=False),
-        default=".aletheia-probe/mass-eval-state.json",
-        show_default=True,
+        default=lambda: str(state_dir() / "mass-eval-state.json"),
+        show_default="<state dir>/mass-eval-state.json",
         help="Checkpoint state file for resume support",
     )
     @click.option(
@@ -162,8 +163,8 @@ def register_assessment_commands(
     @click.option(
         "--collect-cache-file",
         type=click.Path(dir_okay=False),
-        default=".aletheia-probe/mass-eval-collect-cache.keys",
-        show_default=True,
+        default=lambda: str(state_dir() / "mass-eval-collect-cache.keys"),
+        show_default="<state dir>/mass-eval-collect-cache.keys",
         help="Persistent dedupe key file used in collect mode",
     )
     @click.option(
@@ -238,8 +239,8 @@ def register_assessment_commands(
     @click.option(
         "--state-file",
         type=click.Path(dir_okay=False),
-        default=".aletheia-probe/json-eval-state.json",
-        show_default=True,
+        default=lambda: str(state_dir() / "json-eval-state.json"),
+        show_default="<state dir>/json-eval-state.json",
         help="Checkpoint state file for resume support",
     )
     @click.option(
@@ -263,8 +264,8 @@ def register_assessment_commands(
     @click.option(
         "--collect-cache-file",
         type=click.Path(dir_okay=False),
-        default=".aletheia-probe/mass-eval-collect-cache.keys",
-        show_default=True,
+        default=lambda: str(state_dir() / "mass-eval-collect-cache.keys"),
+        show_default="<state dir>/mass-eval-collect-cache.keys",
         help="Persistent dedupe key file used in collect mode",
     )
     @click.option(

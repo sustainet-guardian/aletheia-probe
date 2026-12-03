@@ -10,7 +10,8 @@ class ScopusBackend(ConfiguredCachedBackend):
     """Backend that checks against Scopus journal list for legitimate journals.
 
     This backend is optional and only active if the user has downloaded
-    and placed a Scopus journal list Excel file in ~/.aletheia-probe/scopus/
+    and placed a Scopus journal list Excel file in ``scopus/`` of the data
+    directory (``paths.data_dir()``)
     """
 
     def __init__(self) -> None:

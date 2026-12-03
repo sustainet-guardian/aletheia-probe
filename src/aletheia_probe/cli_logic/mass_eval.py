@@ -1308,7 +1308,7 @@ async def run_mass_eval(
     retry_forever: bool,
     max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
     checkpoint_interval_seconds: int = CHECKPOINT_INTERVAL_SECONDS,
-    collect_cache_file: str | None = ".aletheia-probe/mass-eval-collect-cache.keys",
+    collect_cache_file: str | None = None,
     cache_ttl_hours: int = MASS_EVAL_DEFAULT_CACHE_TTL_HOURS,
     max_parallel_files: int = DEFAULT_MAX_PARALLEL_FILES,
 ) -> None:
@@ -1324,7 +1324,7 @@ async def run_mass_eval(
         retry_forever: Retry indefinitely on transient backend failures
         max_concurrency: Number of concurrent entry workers per unit
         checkpoint_interval_seconds: Maximum interval between forced checkpoints
-        collect_cache_file: Persistent dedupe key file used in collect mode
+        collect_cache_file: Persistent dedupe key file used in collect mode (None: none)
         cache_ttl_hours: Assessment cache TTL in hours (default: 30 days)
         max_parallel_files: Maximum number of units processed concurrently
     """
@@ -1489,7 +1489,7 @@ async def _async_mass_eval_main(
     retry_forever: bool,
     max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
     checkpoint_interval_seconds: int = CHECKPOINT_INTERVAL_SECONDS,
-    collect_cache_file: str | None = ".aletheia-probe/mass-eval-collect-cache.keys",
+    collect_cache_file: str | None = None,
     cache_ttl_hours: int = MASS_EVAL_DEFAULT_CACHE_TTL_HOURS,
     max_parallel_files: int = DEFAULT_MAX_PARALLEL_FILES,
     require_identifier: bool = False,

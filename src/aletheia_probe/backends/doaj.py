@@ -310,8 +310,8 @@ class DOAJLocalBackend(ConfiguredCachedBackend):
     - ``DOAJ_MODE=local``   → query the local SQLite cache (populated by sync)
     - ``DOAJ_MODE=remote`` (default) → delegate to :class:`DOAJBackend` (HTTP API)
 
-    The CSV file for local mode must be placed in ``.aletheia-probe/doaj/`` in
-    the current working directory and imported via ``aletheia-probe sync doaj``.
+    The CSV file for local mode must be placed in ``doaj/`` of the data
+    directory (``paths.data_dir()``) and imported via ``aletheia-probe sync doaj``.
     """
 
     def __init__(self, remote_cache_ttl_hours: int = 24) -> None:

@@ -24,13 +24,13 @@ downloaded directly from DOAJ — no network calls, no rate limiting.
 
 ## Step 2 — Place the file
 
-Create the directory `.aletheia-probe/doaj/` **inside your working directory**
-(the directory from which you run `aletheia-probe`) and copy the file there
+Create the directory `doaj/` in the data directory (Linux: `~/.local/share/aletheia-probe/doaj/`, see [Files and Directories](configuration.md#files-and-directories))
+and copy the file there
 under its downloaded name:
 
 ```bash
-mkdir -p .aletheia-probe/doaj/
-cp ~/Downloads/doaj_journalcsv_*.csv .aletheia-probe/doaj/
+mkdir -p ~/.local/share/aletheia-probe/doaj/
+cp ~/Downloads/doaj_journalcsv_*.csv ~/.local/share/aletheia-probe/doaj/
 ```
 
 Both of DOAJ's naming schemes are recognised — the current
@@ -89,7 +89,7 @@ last-updated date:
 DOAJ publishes updated snapshots regularly.  To refresh:
 
 1. Download the latest CSV from <https://doaj.org/docs/public-data-dump/>.
-2. Replace the file in `.aletheia-probe/doaj/`.
+2. Replace the file in `doaj/` of the data directory.
 3. Run `aletheia-probe sync doaj --force`.
 
 ---

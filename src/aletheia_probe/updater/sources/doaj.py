@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ... import paths
 from ...cache import DataSourceManager
 from ...enums import AssessmentType
 from ...logging_config import describe_exception, get_detail_logger, get_status_logger
@@ -44,7 +45,7 @@ class DOAJSource(DataSource):
     """Data source for DOAJ journal list (optional user-provided CSV file).
 
     The user can download the CSV from https://doaj.org/csv and place it in
-    .aletheia-probe/doaj/ in the current working directory. Any CSV file
+    ``doaj/`` of the data directory (``paths.data_dir()``). Any CSV file
     in that directory with a valid DOAJ header is detected by content,
     regardless of filename. Known upstream naming schemes
     (:data:`_KNOWN_NAMING_SCHEMES`) are logged for diagnostics only.
@@ -55,10 +56,10 @@ class DOAJSource(DataSource):
 
         Args:
             data_dir: Directory to search for DOAJ CSV files.
-                     Defaults to .aletheia-probe/doaj/ in current directory
+                     Defaults to ``doaj/`` in ``paths.data_dir()``
         """
         if data_dir is None:
-            data_dir = Path.cwd() / ".aletheia-probe" / "doaj"
+            data_dir = paths.data_dir() / "doaj"
         self.data_dir = data_dir
         self.file_path: Path | None = None
 

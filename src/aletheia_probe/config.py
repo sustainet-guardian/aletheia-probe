@@ -14,13 +14,13 @@ from .constants import (
     DEFAULT_BACKEND_TIMEOUT,
     DEFAULT_BACKEND_WEIGHT,
     DEFAULT_CACHE_AUTO_SYNC,
-    DEFAULT_CACHE_DB_PATH,
     DEFAULT_CACHE_UPDATE_THRESHOLD_DAYS,
     DEFAULT_CONFIDENCE_THRESHOLD,
     DEFAULT_OUTPUT_FORMAT,
     DEFAULT_UNKNOWN_THRESHOLD,
 )
 from .models import ConfigBackend
+from .paths import HOME_ENV_VAR, config_dir, default_cache_db_path
 
 
 class HeuristicConfig(BaseModel):
@@ -51,7 +51,8 @@ class CacheConfig(BaseModel):
     """Configuration for cache synchronization."""
 
     db_path: str = Field(
-        DEFAULT_CACHE_DB_PATH, description="Path to the SQLite cache database file"
+        default_factory=lambda: str(default_cache_db_path()),
+        description="Path to the SQLite cache database file",
     )
     auto_sync: bool = Field(
         DEFAULT_CACHE_AUTO_SYNC,
@@ -244,22 +245,14 @@ class ConfigManager:
         self._config: AppConfig | None = None
 
     def _find_config_file(self) -> Path | None:
-        """Find configuration file in standard locations."""
-        search_paths = [
-            Path.cwd()
-            / ".aletheia-probe"
-            / "config.yaml",  # Local project config (highest priority)
-            Path.cwd() / "config" / "config.yaml",
-            Path.cwd() / "config.yaml",
-            Path.home() / ".config" / "aletheia-probe" / "config.yaml",
-            Path("/etc/aletheia-probe/config.yaml"),
-        ]
+        """Return ``config.yaml`` of the configuration directory, if it exists.
 
-        for path in search_paths:
-            if path.exists():
-                return path
-
-        return None
+        The directory is ``ALETHEIA_PROBE_HOME`` if set, otherwise the user
+        configuration directory (see ``paths``). Another file can be given
+        with ``--config``.
+        """
+        path = config_dir() / "config.yaml"
+        return path if path.exists() else None
 
     def load_config(self) -> AppConfig:
         """Load configuration from file or create default."""
@@ -351,7 +344,8 @@ class ConfigManager:
                 unnoticed, so it is rejected instead.
         """
         for key, value in sorted(os.environ.items()):
-            if not key.startswith(ENV_OVERRIDE_PREFIX):
+            # ALETHEIA_PROBE_HOME selects the directories, it is no config field
+            if not key.startswith(ENV_OVERRIDE_PREFIX) or key == HOME_ENV_VAR:
                 continue
 
             tokens = key[len(ENV_OVERRIDE_PREFIX) :].lower().split("_")

@@ -62,7 +62,7 @@ The `BackendRegistry` manages backend discovery and instantiation using a factor
 2. **Implement interface:** Four required methods
 3. **Register:** Factory function with `get_backend_registry().register_factory()`
 4. **Import:** Add to `src/aletheia_probe/backends/__init__.py`
-5. **Configure:** Add YAML config in `.aletheia-probe/config.yaml`
+5. **Configure:** Add YAML config in `config.yaml` of the configuration directory (see [Files and Directories](../configuration.md#files-and-directories))
 
 ### Configuration
 

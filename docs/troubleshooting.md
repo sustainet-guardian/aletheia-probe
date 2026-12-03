@@ -171,17 +171,20 @@ aletheia-probe "Journal (ISSN: 1234-5679)"  # Correct
 
 **Most important troubleshooting step**: Check the log file from your last command execution.
 
-Aletheia-Probe creates a `.aletheia-probe/` directory in the current working directory where you run the command. The log file contains detailed information about what happened during the last command:
+Aletheia-Probe writes its log file to the log directory (see [Files and Directories](configuration.md#files-and-directories); with `ALETHEIA_PROBE_HOME` set, to that directory). The log file contains detailed information about what happened during the last command:
 
 ```bash
-# View the most recent log file (in current directory)
-cat .aletheia-probe/aletheia-probe.log
+# Linux
+cat ~/.local/state/aletheia-probe/log/aletheia-probe.log
 
-# On Windows
-type .aletheia-probe\aletheia-probe.log
+# macOS
+cat ~/Library/Logs/aletheia-probe/aletheia-probe.log
 
-# View last 50 lines if file is large
-tail -50 .aletheia-probe/aletheia-probe.log
+# Windows
+type %LOCALAPPDATA%\aletheia-probe\Logs\aletheia-probe.log
+
+# View last 50 lines if file is large (Linux)
+tail -50 ~/.local/state/aletheia-probe/log/aletheia-probe.log
 ```
 
 Each command starts a new log file. The logs of the five previous commands are
@@ -189,7 +192,7 @@ kept as `aletheia-probe.log.1` (previous command) to `aletheia-probe.log.5`, so
 running e.g. `aletheia-probe status` after a `sync` does not lose the sync's log:
 
 ```bash
-cat .aletheia-probe/aletheia-probe.log.1
+cat ~/.local/state/aletheia-probe/log/aletheia-probe.log.1
 ```
 
 **The log file shows:**
@@ -201,7 +204,7 @@ cat .aletheia-probe/aletheia-probe.log.1
 
 ### Before Reporting Issues
 
-1. **Check the log file**: `.aletheia-probe/aletheia-probe.log` in the directory where you ran the command
+1. **Check the log file**: `aletheia-probe.log` in the log directory
 2. **Try verbose mode**: `aletheia-probe journal --verbose "Journal Name"`
 3. **Check status**: `aletheia-probe status`
 4. **Search existing issues**: [GitHub Issues](https://github.com/sustainet-guardian/aletheia-probe/issues)
@@ -217,7 +220,7 @@ python --version
 uname -a  # Linux/macOS or systeminfo on Windows
 
 # Most recent log file (very important!)
-cat .aletheia-probe/aletheia-probe.log
+cat ~/.local/state/aletheia-probe/log/aletheia-probe.log
 
 # Reproduce issue with verbose output
 aletheia-probe journal --verbose "Problematic Journal Name"
@@ -226,7 +229,7 @@ aletheia-probe journal --verbose "Problematic Journal Name"
 aletheia-probe status
 ```
 
-**Attach the log file** (`.aletheia-probe/aletheia-probe.log` in your current directory) to your GitHub issue - it contains crucial debugging information.
+**Attach the log file** (`aletheia-probe.log` in the log directory) to your GitHub issue - it contains crucial debugging information.
 
 ### Where to Get Help
 
