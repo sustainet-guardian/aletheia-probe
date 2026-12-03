@@ -34,7 +34,9 @@ Every line has a `schema_version` field. The current value is `"4"`.
 
 - A field that has no value is `null`. It is never left out.
 - `field_origin` tells where a field value comes from. A missing field has
-  origin `absent`.
+  origin `absent`. In BibTeX, origin `macro` means that the value came through
+  a `@string` macro or a month name (`jan`). A macro that is not defined gives
+  `null` with origin `absent`, because its value cannot be known.
 - Output is deterministic: sorted by `arxiv_id`, then `source_file`, then `key`.
 
 ## `submissions.jsonl`

@@ -119,3 +119,17 @@ def test_windows_1252_bibtex_is_read(tmp_path: Path) -> None:
     assert record.parse_mode == "strict"
     assert record.entries[0].fields["journal"] == "Journal X"
     assert record.entries[0].fields["title"] == "‘Quoted’ title"
+
+
+def test_macro_value_is_marked_macro_and_undefined_is_null(tmp_path: Path) -> None:
+    path = tmp_path / "macro.bib"
+    path.write_text(
+        "@string{jr = {Journal X}}\n"
+        "@article{k, journal = jr, title = {T}, publisher = NOPE}\n",
+        encoding="utf-8",
+    )
+    entry = parse_bib_file(path).entries[0]
+    assert entry.fields["journal"] == "Journal X"
+    assert entry.field_origin["journal"] == "macro"
+    assert entry.fields["publisher"] is None
+    assert entry.field_origin["publisher"] == "absent"

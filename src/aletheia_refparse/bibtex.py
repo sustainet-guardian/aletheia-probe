@@ -19,11 +19,12 @@ from pybtex import errors as pybtex_errors  # type: ignore
 from pybtex.database import parse_string  # type: ignore
 from pybtex.scanner import PybtexError  # type: ignore
 
+from .bibtex_fields import entry_texts, field_values, string_macros
 from .identity import identity_basis
 from .record import Entry, SourceRecord, sha256_of_bytes
 
 
-PARSER_VERSION = "0.1.0"
+PARSER_VERSION = "0.2.0"
 
 _FIELDS = (
     "journal",
@@ -216,6 +217,22 @@ def parse_bib_file(path: Path, *, allow_relaxed: bool = True) -> SourceRecord:
         parse_mode=mode,
         parse_note=note,
     )
+    text = decode_bibtex(data)
+    raw_texts = entry_texts(text)
+    macros = string_macros(text)
     for key, entry in bib.entries.items():
-        record.entries.append(_entry_from_bibtex(entry, key, path.name, sha))
+        built = _entry_from_bibtex(entry, key, path.name, sha)
+        raw = raw_texts.get(key)
+        if raw is not None:
+            _mark_macro_origins(built, field_values(raw, macros))
+        record.entries.append(built)
     return record
+
+
+def _mark_macro_origins(
+    entry: Entry, raw_fields: dict[str, tuple[str | None, str]]
+) -> None:
+    """Set origin "macro" for a field whose value came through a @string macro."""
+    for name, (_, how) in raw_fields.items():
+        if how == "macro" and entry.fields.get(name) is not None:
+            entry.field_origin[name] = "macro"
