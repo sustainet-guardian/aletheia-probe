@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Tests for the reader of normalized bibliography records (schema 3)."""
+"""Tests for the reader of normalized bibliography records (schema 4)."""
 
 import json
 from pathlib import Path
@@ -180,11 +180,29 @@ class TestEntryFromRecord:
         )
         assert entry.state == "assessed"
         assert entry.journal_name == "CONFX"
+        assert entry.venue_field == "series"
         assert entry.booktitle == "Proceedings of the 2023 Conference X"
 
     def test_missing_entry_type_is_unsupported(self) -> None:
-        entry = entry_from_record(make_entry(entry_type=None, journal="ApJ"))
+        entry = entry_from_record(make_entry(entry_type=None, title="T"))
         assert entry.state == "unsupported_type"
+
+    @pytest.mark.parametrize("origin", ["markup", "macro"])
+    def test_untyped_entry_with_journal_from_markup_is_article(
+        self, origin: str
+    ) -> None:
+        record = make_entry(entry_type=None, journal="Astrophys. J.")
+        record["field_origin"]["journal"] = origin
+        entry = entry_from_record(record)
+        assert entry.state == "assessed"
+        assert entry.entry_type == "article"
+        assert entry.journal_name == "Astrophys. J."
+        assert entry.venue_field == "journal"
+
+    def test_untyped_entry_with_other_journal_origin_is_unsupported(self) -> None:
+        record = make_entry(entry_type=None, journal="Astrophys. J.")
+        record["field_origin"]["journal"] = "heuristic"
+        assert entry_from_record(record).state == "unsupported_type"
 
     def test_other_entry_type_is_unsupported(self) -> None:
         entry = entry_from_record(make_entry(entry_type="book", publisher="P"))
@@ -251,11 +269,27 @@ def test_load_unit_returns_entries_and_extras(tmp_path: Path) -> None:
             "source_file": "refs.bib",
             "cited": True,
             "only_nocite": False,
+            "entry_type_inferred": False,
+            "venue_origin": "structured",
         },
         {
             "arxiv_id": "2601.00001",
             "source_file": "refs.bib",
             "cited": False,
             "only_nocite": False,
+            "entry_type_inferred": False,
+            "venue_origin": None,
         },
     ]
+
+
+def test_extras_of_inferred_article_give_venue_origin(tmp_path: Path) -> None:
+    record = make_entry(source_file="main.bbl", entry_type=None, journal="ApJ")
+    record["field_origin"]["journal"] = "macro"
+    path = write_jsonl(tmp_path / "entries.jsonl", [record])
+
+    entries, extras = load_unit(path, EntryUnit("2601.00001", "main.bbl", 0, 1))
+
+    assert entries[0].state == "assessed"
+    assert extras[0]["entry_type_inferred"] is True
+    assert extras[0]["venue_origin"] == "macro"

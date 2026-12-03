@@ -131,3 +131,10 @@ matches, `journal` is `null`. No guessing from the position of the text is done.
 
 Entry types other than the ones above get state `unsupported_type`.
 Entries without a venue name get state `no_venue`.
+
+An entry with `entry_type` null (`\bibitem` text) is read as an `article`
+when its `journal` has origin `markup` or `macro`; otherwise it gets state
+`unsupported_type`. Its output record has `entry_type_inferred` true.
+Every output record has `venue_origin`, the `field_origin` of the field the
+venue name was taken from (null if there is none), so that an analysis can
+count such entries separately.
