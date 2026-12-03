@@ -18,9 +18,9 @@ from collections.abc import Collection, Iterable
 from typing import Any
 
 from aletheia_probe.normalizer import venue_key
+from aletheia_probe.venue_names import MIN_KEY_LENGTH, is_acronym, words_removed
 
 from .evidence import Evidence
-from .names import MIN_KEY_LENGTH, is_acronym, words_removed
 
 
 DATASET_FORMAT = "aletheia-acronyms"

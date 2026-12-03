@@ -294,6 +294,7 @@ backends:
 **Behavior**:
 - Downloads and caches the complete DBLP XML dump (`dblp.xml.gz`) locally in `.aletheia-probe/dblp/`
 - Extracts venue series from DBLP `conf/*` and `journals/*` entries
+- Stores every name of a conference series: the booktitles of its records (acronyms such as `CCS` and names such as `IEEE Symposium on Security and Privacy`) and the full names its proceedings titles give for the acronym (`ACM SIGSAC Conference on Computer and Communications Security`), one spelling per venue key
 - Sync cadence is monthly by default due dump size (~1 GB compressed)
 
 **Related URL setting**:

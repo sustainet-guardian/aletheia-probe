@@ -20,9 +20,9 @@ from pathlib import Path
 from typing import Any
 
 from aletheia_probe.normalizer import venue_key
+from aletheia_probe.venue_names import is_acronym, is_name
 
 from ..evidence import Evidence
-from ..names import is_acronym, is_name
 
 
 SOURCE = "openalex"

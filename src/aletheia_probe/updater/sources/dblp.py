@@ -7,6 +7,7 @@ import html.entities
 import io
 import re
 import tempfile
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -22,7 +23,14 @@ from ...cache import DataSourceManager
 from ...config import get_config_manager
 from ...enums import AssessmentType
 from ...logging_config import describe_exception, get_detail_logger, get_status_logger
-from ...normalizer import input_normalizer
+from ...normalizer import input_normalizer, venue_key
+from ...venue_names import (
+    booktitle_acronym,
+    is_acronym,
+    is_name,
+    name_for_acronym,
+    words_removed,
+)
 from ..core import DataSource
 
 
@@ -69,13 +77,17 @@ _XML_CORE_ENTITIES = {"amp", "lt", "gt", "apos", "quot"}
 
 @dataclass
 class _ConferenceSeriesAggregate:
-    """Aggregated conference-series data from DBLP XML."""
+    """Aggregated conference-series data from DBLP XML.
+
+    `names` counts every venue name of the series: the booktitles of its
+    records and the full names its proceedings titles give for their
+    acronym.
+    """
 
     series_slug: str
     entry_count: int = 0
     years: set[int] = field(default_factory=set)
-    preferred_name: str | None = None
-    secondary_name: str | None = None
+    names: Counter[str] = field(default_factory=Counter)
 
 
 @dataclass
@@ -401,16 +413,20 @@ class DblpVenueSource(DataSource):
         if year_value is not None:
             aggregate.years.add(year_value)
 
-        # Keep memory bounded: capture only a small number of stable series names.
         booktitle = self._clean_text(elem.findtext("booktitle"))
-        self._update_preferred_names(aggregate, booktitle)
+        if not booktitle:
+            return
+        acronym = booktitle_acronym(booktitle)
+        aggregate.names[acronym or booktitle] += 1
 
-        # Proceedings titles can contain useful series aliases; paper titles do not.
-        if tag == PROCEEDINGS_TAG:
-            title_hint = self._extract_title_series_hint(
-                self._clean_text(elem.findtext("title"))
+        # A proceedings title gives the full name for the acronym of its
+        # booktitle; paper titles do not name the venue.
+        if tag == PROCEEDINGS_TAG and acronym:
+            full_name = name_for_acronym(
+                self._clean_text(elem.findtext("title")), acronym
             )
-            self._update_preferred_names(aggregate, title_hint)
+            if full_name:
+                aggregate.names[full_name] += 1
 
     def _accumulate_journal_entry(
         self,
@@ -453,12 +469,9 @@ class DblpVenueSource(DataSource):
             if len(aggregate.years) < self.min_active_years:
                 continue
 
-            top_names = self._build_top_names(
-                aggregate.preferred_name, aggregate.secondary_name, series_slug
-            )
+            top_names = self._series_names(aggregate.names)
             if not top_names:
-                fallback_name = series_slug.replace("-", " ").strip()
-                top_names = [fallback_name]
+                top_names = [series_slug.replace("-", " ").strip()]
 
             series_url = f"https://dblp.org/db/conf/{series_slug}/"
             first_year = min(aggregate.years) if aggregate.years else None
@@ -580,19 +593,28 @@ class DblpVenueSource(DataSource):
             return ""
         return re.sub(r"\s+", " ", value).strip()
 
-    def _extract_title_series_hint(self, title: str) -> str | None:
-        """Extract coarse series hint from proceedings title."""
-        if not title:
-            return None
+    def _series_names(self, names: Counter[str]) -> list[str]:
+        """One spelling per venue key of the names of a conference series.
 
-        if ":" in title:
-            title = title.split(":", 1)[0]
-        hint = title.split(",", 1)[0].strip()
-        return hint if len(hint) >= 3 else None
+        Acronyms are kept as they are; other names only if they identify a
+        venue (`is_name`). Of the spellings of one key, one without an
+        acronym ("CCS '21: ...") is preferred, then the one with the fewest
+        edition words (years, ordinals), then the most frequent.
+        """
+        spellings: dict[str, list[tuple[bool, int, int, str]]] = {}
+        for name, count in names.items():
+            if not is_acronym(name) and not is_name(name):
+                continue
+            # "CCS '21: Name" and "Name" are one name; an acronym is its own.
+            key = venue_key(name)
+            spellings.setdefault(key.key or name, []).append(
+                (bool(key.acronym), words_removed(name), -count, name)
+            )
+        return [min(candidates)[3] for candidates in spellings.values()]
 
     def _update_preferred_names(
         self,
-        aggregate: _ConferenceSeriesAggregate | _JournalSeriesAggregate,
+        aggregate: _JournalSeriesAggregate,
         candidate: str | None,
     ) -> None:
         """Store at most two distinct candidate names per series to bound memory."""
