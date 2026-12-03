@@ -281,11 +281,13 @@ jobs:
     - name: Cache assessment data
       uses: actions/cache@v6.1.0
       with:
+        # Data directories of the tool (paths.py, platformdirs)
         path: |
-          ~/.config/aletheia-probe
-          ~/.aletheia-probe
+          ~/.local/share/aletheia-probe
+          ~/.cache/aletheia-probe
+          ~/Library/Application Support/aletheia-probe
+          ~/Library/Caches/aletheia-probe
           ~\AppData\Local\aletheia-probe
-          ~\AppData\Roaming\aletheia-probe
         key: ${{ runner.os }}-assessment-data-${{ github.run_number }}
         restore-keys: |
           ${{ runner.os }}-assessment-data-
@@ -440,10 +442,9 @@ jobs:
         name: integration-artifacts-${{ matrix.os }}-py${{ matrix.python-version }}
         path: |
           sample_test.bib
-          ~/.config/aletheia-probe/logs/
-          ~/.aletheia-probe/logs/
-          ~\AppData\Local\aletheia-probe\logs\
-          ~\AppData\Roaming\aletheia-probe\logs\
+          ~/.local/state/aletheia-probe/log/
+          ~/Library/Logs/aletheia-probe/
+          ~\AppData\Local\aletheia-probe\Logs\
 
   performance-tests:
     name: Performance Tests
