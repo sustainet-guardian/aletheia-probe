@@ -27,6 +27,9 @@ class JournalDataDict(TypedDict):
     urls: NotRequired[list[str] | str | None]
     # Abbreviated titles ("Phys Rev Lett"), matched by their venue_key
     abbreviations: NotRequired[list[str]]
+    # Other full names of the same entry (e.g. the other volume titles of
+    # one proceedings), matched by their venue_key
+    aliases: NotRequired[list[str]]
     # How strongly the source vouches for this entry (default 1.0); stored
     # as source_assessments.confidence and returned with each match
     assessment_confidence: NotRequired[float]
