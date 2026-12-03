@@ -112,8 +112,11 @@ does for BibTeX input.
 
 `authors` is `null` when the entry has no author names (never an empty string).
 
-For `\bibitem` text, `title` and `booktitle` are not extracted yet; they are
-`null` with origin `absent`.
+For `\bibitem` text, `title` is taken from `\bibinfo{title}{...}` markup
+(origin `markup`) and is `null` otherwise. `booktitle` is not extracted and is
+`null`. `journal` is taken from markup only (origin `markup` or `macro`): italic
+text, `\bibinfo{journal}` or a journal macro such as `\apj`. If none of these
+matches, `journal` is `null`. No guessing from the position of the text is done.
 
 ## How the tool uses the fields
 

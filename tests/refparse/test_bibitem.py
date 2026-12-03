@@ -49,12 +49,29 @@ def test_doi_and_italic_journal_from_markup() -> None:
     assert alpha.raw_text is not None and "Journal of Examples" in alpha.raw_text
 
 
-def test_plain_journal_is_heuristic_and_name_only() -> None:
+def test_plain_journal_without_markup_is_not_guessed() -> None:
     record = parse_bibitem_file(FIXTURES / "sample_bibliography.tex")
     beta = record.entries[1]
-    assert beta.fields["journal"] == "Some Review"
-    assert beta.field_origin["journal"] == "heuristic"
-    assert beta.identity_basis == "name_only"
+    assert beta.fields["journal"] is None
+    assert beta.field_origin["journal"] == "absent"
+    assert beta.identity_basis == "none"
+
+
+def test_title_from_bibinfo_markup(tmp_path: Path) -> None:
+    entry = _one_item(
+        tmp_path,
+        "\\bibitem{t} \\bibfield{author}{\\bibinfo{author}{A.~Author}} "
+        '\\bibfield{title}{\\bibinfo{title}{{The} Black hole {\\"u}ber}} '
+        "\\bibfield{journal}{\\bibinfo{journal}{Phys. Rev.}} (1992).",
+    )
+    assert entry.fields["title"] == "The Black hole über"
+    assert entry.field_origin["title"] == "markup"
+
+
+def test_title_is_null_without_bibinfo_markup(tmp_path: Path) -> None:
+    entry = _one_item(tmp_path, "\\bibitem{u} Smith (2001). A plain title. Journal, 1.")
+    assert entry.fields["title"] is None
+    assert entry.field_origin["title"] == "absent"
 
 
 def test_arxiv_identifier_is_not_taken_as_journal() -> None:
@@ -112,20 +129,20 @@ def _one_item(tmp_path: Path, body: str) -> Entry:
     return parse_bibitem_file(path).entries[0]
 
 
-def test_bold_volume_after_quoted_title(tmp_path: Path) -> None:
+def test_bold_volume_after_quoted_title_gives_no_journal(tmp_path: Path) -> None:
     entry = _one_item(
         tmp_path,
         "\\bibitem{btz} M.~Banados, C.~Teitelboim and J.~Zanelli, "
         "``The Black hole,'' Phys.\\ Rev.\\ Lett.\\  {\\bf 69}, 1849 (1992).",
     )
-    assert entry.fields["journal"] == "Phys. Rev. Lett."
-    assert entry.field_origin["journal"] == "heuristic"
+    assert entry.fields["journal"] is None
+    assert entry.field_origin["journal"] == "absent"
 
 
 def test_color_command_is_removed(tmp_path: Path) -> None:
     entry = _one_item(
         tmp_path,
-        "\\bibitem{x} K.~Steinberg, {\\color{blue}Rev. Sci. Instrum. "
+        "\\bibitem{x} K.~Steinberg, {\\color{blue}\\emph{Rev. Sci. Instrum.} "
         "\\textbf{83}, 024704 (2012).}",
     )
     assert entry.fields["journal"] == "Rev. Sci. Instrum."
@@ -149,12 +166,13 @@ def test_long_fragment_is_not_a_journal(tmp_path: Path) -> None:
     assert entry.fields["journal"] is None
 
 
-def test_astronomy_style_journal_after_year(tmp_path: Path) -> None:
+def test_astronomy_style_plain_journal_is_not_guessed(tmp_path: Path) -> None:
     entry = _one_item(
         tmp_path,
         "\\bibitem{rbl} {Roettiger} K., {Burns} J.~O., 1996, ApJ, 473, 651",
     )
-    assert entry.fields["journal"] == "ApJ"
+    assert entry.fields["journal"] is None
+    assert entry.field_origin["journal"] == "absent"
 
 
 def test_arxiv_old_style_identifier(tmp_path: Path) -> None:

@@ -3,15 +3,15 @@
 
 A `\\bibitem` has no fields. Identifiers (DOI, arXiv identifier, ISSN) and the
 year are found with fixed regular expressions. The venue name is found by
-fixed rules, tried in this order, and the first rule that matches is used:
+fixed markup rules, tried in this order, and the first rule that matches is used:
 
 1. italic LaTeX markup (`\\emph{}`, `\\textit{}`, `{\\em }`, `{\\it }`, `{\\sl }`);
-2. the text before a bold volume (`{\\bf 12}`, `\\textbf{12}`);
-3. the text before a comma and a page or volume number;
-4. the text after the title (the first sentence).
+2. `\\bibinfo{journal}{...}` markup;
+3. the journal macros of common class files (`\\apj`, `\\mnras`, ...).
 
-Rules 2 to 4 are heuristics. Every value records how it was found in
-`field_origin`, and the raw text is kept in every entry. The parser states
+No guessing is done for the venue: if no rule matches, the venue is `null`.
+The title is taken from `\\bibinfo{title}{...}` only. Every value records how it
+was found in `field_origin`, and the raw text is kept in every entry. The parser states
 facts only (which identifiers are present). Whether an entry is assessed is
 decided by the assessment step, not here.
 
@@ -24,11 +24,12 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .bibtex import clean_latex
 from .identity import identity_basis
 from .record import Entry, SourceRecord, sha256_of_bytes
 
 
-PARSER_VERSION = "0.4.2"
+PARSER_VERSION = "0.4.3"
 
 _ENV_RE = re.compile(r"\\begin\{thebibliography\}.*?\\end\{thebibliography\}", re.S)
 _ITEM_RE = re.compile(r"\\bibitem\s*(?:\[[^\]]*\]\s*)?\{([^}]+)\}")
@@ -55,14 +56,12 @@ _URL_RE = re.compile(r"https?://[^\s}\"<>]+")
 _ITALIC_RE = re.compile(
     r"\\(?:emph|textit|textsl)\{([^{}]+)\}|\{\\(?:em|it|sl)\s+([^{}]+?)\}"
 )
-_BOLD_VOLUME_RE = re.compile(r"\{\\bf\b|\\textbf\{")
-_COMMA_VOLUME_RE = re.compile(r",\s*([A-Za-z][^,(){}]*?)\s+\d+[A-Za-z]?\s*,")
 _TRAILING = ".,;:)]}'\""
 _COMMENT_RE = re.compile(r"(?<!\\)%.*$", re.MULTILINE)
-_ASTRO_RE = re.compile(r"\b(?:19|20)\d{2}[a-z]?,\s*([A-Za-z][^,]*?),\s*\d")
 _COLOR_RE = re.compile(r"\\color\{[^}]*\}")
 _MAX_VENUE_WORDS = 6
 _BIBINFO_JOURNAL_RE = re.compile(r"\\bibinfo\{journal\}\{([^{}]+)\}")
+_BIBINFO_TITLE_RE = re.compile(r"\\bibinfo\s*\{title\}\s*\{")
 _VOLUME_AFTER_RE = re.compile(r"\s*,?\s*(?:\{\\bf\b|\\textbf\{|\d|\()")
 # Journal macros of common class files (AASTeX, A&A, MNRAS, Physical Review).
 # A fixed table, so the result does not depend on the machine.
@@ -198,41 +197,31 @@ def _journal_from_macro(raw: str) -> str | None:
     return None
 
 
-def _journal_from_bold_volume(masked: str) -> str | None:
-    match = _BOLD_VOLUME_RE.search(masked)
+def _balanced_group(text: str, open_index: int) -> str | None:
+    """Return the text inside the braces that start at open_index, or None."""
+    depth = 0
+    for index in range(open_index, len(text)):
+        if text[index] == "{":
+            depth += 1
+        elif text[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_index + 1 : index]
+    return None
+
+
+def _title(raw: str) -> str | None:
+    """The title from \\bibinfo{title}{...} markup, or None."""
+    match = _BIBINFO_TITLE_RE.search(raw)
     if match is None:
         return None
-    before = masked[: match.start()]
-    fragment = re.split(r"''|,\s*", before)[-1]
-    return _clean_venue(fragment)
-
-
-def _journal_from_comma_volume(masked: str) -> str | None:
-    match = _COMMA_VOLUME_RE.search(_plain(masked))
-    if match is None:
+    content = _balanced_group(raw, match.end() - 1)
+    if content is None:
         return None
-    return _clean_venue(match.group(1))
+    return clean_latex(content).strip(" ,.") or None
 
 
-def _journal_astro(masked: str) -> str | None:
-    """Astronomy style: 'Author, 1996, ApJ, 473, 651' (journal after the year)."""
-    match = _ASTRO_RE.search(_plain(masked))
-    if match is None:
-        return None
-    return _clean_venue(match.group(1))
-
-
-def _journal_after_title(after_year: str) -> str | None:
-    """The journal runs up to the first comma followed by a digit or a parenthesis."""
-    parts = after_year.split(". ", 1)
-    if len(parts) < 2:
-        return None
-    rest = parts[1]
-    candidate = re.split(r",\s*(?=\d|\(|pp?\.|vol)", rest, maxsplit=1)[0]
-    return _clean_venue(candidate)
-
-
-def _journal(raw: str, masked: str, year_end: int | None) -> tuple[str | None, str]:
+def _journal(raw: str) -> tuple[str | None, str]:
     """Return the venue name and how it was found (see the module docstring)."""
     italic = _journal_from_italic(raw)
     if italic is not None:
@@ -243,15 +232,6 @@ def _journal(raw: str, masked: str, year_end: int | None) -> tuple[str | None, s
     macro = _journal_from_macro(raw)
     if macro is not None:
         return macro, "macro"
-    for rule in (_journal_from_bold_volume, _journal_from_comma_volume, _journal_astro):
-        found = rule(masked)
-        if found is not None:
-            return found, "heuristic"
-    if year_end is not None:
-        after = _plain(masked[year_end:]).lstrip(" .)")
-        title_based = _journal_after_title(after)
-        if title_based is not None:
-            return title_based, "heuristic"
     return None, "absent"
 
 
@@ -294,9 +274,8 @@ def parse_item(item: BibitemItem, source_file: str, sha: str) -> Entry:
     year_match = _YEAR_RE.search(masked)
     year = year_match.group(1) if year_match else None
 
-    journal, journal_origin = _journal(
-        raw, masked, year_match.end() if year_match else None
-    )
+    journal, journal_origin = _journal(raw)
+    title = _title(raw)
 
     authors: str | None = None
     if year_match:
@@ -309,7 +288,7 @@ def parse_item(item: BibitemItem, source_file: str, sha: str) -> Entry:
 
     put("journal", journal, journal_origin)
     put("booktitle", None, "absent")
-    put("title", None, "absent")
+    put("title", title, "markup")
     put("authors", authors, "heuristic")
     put("year", year, "pattern")
     put("doi", doi, "pattern")
