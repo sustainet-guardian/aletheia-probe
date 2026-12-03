@@ -59,3 +59,12 @@ def test_directories_are_not_created(
 def test_default_cache_db_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(paths.HOME_ENV_VAR, str(tmp_path / "home"))
     assert paths.default_cache_db_path() == tmp_path / "home" / "cache.db"
+
+
+def test_tests_use_their_own_cache_database(tmp_path: Path) -> None:
+    """The global config manager points into the test's directory."""
+    from aletheia_probe.config import get_config_manager
+
+    db_path = Path(get_config_manager().load_config().cache.db_path)
+
+    assert db_path.is_relative_to(tmp_path)
