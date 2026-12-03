@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
+from ..batch_assessor import BibtexBatchAssessor
 from ..bibtex_parser import BibtexParser
 from ..dispatcher import query_dispatcher
 from ..enums import AssessmentType
@@ -321,11 +322,13 @@ class MassEvalState:
         return state
 
 
-def _build_collect_cache_key_raw(venue_name: str, venue_type: Any) -> str:
-    """Build stable collect dedupe key from raw venue text."""
+def _build_collect_cache_key_raw(
+    venue_name: str, venue_type: Any, issns: tuple[str, ...] = ()
+) -> str:
+    """Build stable dedupe key from raw venue text and the entry's ISSNs."""
     compact_name = " ".join(venue_name.strip().casefold().split())
     venue_type_value = getattr(venue_type, "value", str(venue_type)).strip().lower()
-    payload = f"{venue_type_value}::{compact_name}"
+    payload = f"{venue_type_value}::{compact_name}::{','.join(sorted(issns))}"
     return hashlib.blake2b(payload.encode("utf-8"), digest_size=16).hexdigest()
 
 
@@ -622,6 +625,33 @@ def _advance_file_progress(
     progress["completed_entry_indices"] = sorted(completed_indices)
 
 
+def _entry_query_input(entry: BibtexEntry) -> QueryInput:
+    """Query for one entry: its venue name, venue type and ISSNs.
+
+    The ISSNs are passed as in the ``bibtex`` command
+    (``BibtexBatchAssessor.add_entry_identifiers``). ``doi`` and ``url`` are
+    not passed: no backend reads them, and they would make every entry its
+    own dedupe key.
+    """
+    query_input = input_normalizer.normalize(entry.journal_name)
+    query_input.venue_type = entry.venue_type
+    BibtexBatchAssessor.add_entry_identifiers(query_input, entry)
+    query_input.doi = None
+    query_input.url = None
+    return query_input
+
+
+def _query_issns(query_input: QueryInput) -> tuple[str, ...]:
+    """ISSNs that the input itself gives (part of the dedupe key)."""
+    venue = query_input.normalized_venue
+    if venue is None:
+        return ()
+    identifiers = venue.input_identifiers
+    return tuple(
+        value for value in (identifiers.get("issn"), identifiers.get("eissn")) if value
+    )
+
+
 async def _assess_with_retry(
     venue_name: str,
     venue_type: Any,
@@ -630,11 +660,15 @@ async def _assess_with_retry(
     detail_logger: Any,
     status_logger: Any,
     on_retry: Callable[[], Awaitable[int]] | None = None,
+    prepared_query_input: QueryInput | None = None,
 ) -> AssessmentResult:
     """Assess one venue with optional retry-forever mode on transient backend failures."""
     retry_delay = RETRY_INITIAL_SECONDS
-    query_input = input_normalizer.normalize(venue_name)
-    query_input.venue_type = venue_type
+    if prepared_query_input is not None:
+        query_input = prepared_query_input
+    else:
+        query_input = input_normalizer.normalize(venue_name)
+        query_input.venue_type = venue_type
 
     # Track consecutive TIMEOUT responses per backend to detect systematic
     # (non-transient) failures; see MAX_CONSECUTIVE_BACKEND_TIMEOUTS.
@@ -713,12 +747,12 @@ async def _collect_with_retry(
 ) -> None:
     """Warm normalization/identifier caches without running assessments."""
     retry_delay = RETRY_INITIAL_SECONDS
-    first_attempt = True
 
     while True:
         try:
-            if first_attempt and prepared_query_input is not None:
-                query_input = prepared_query_input
+            if prepared_query_input is not None:
+                # A copy, because a failed attempt may have changed it.
+                query_input = prepared_query_input.model_copy(deep=True)
             else:
                 query_input = input_normalizer.normalize(venue_name)
                 query_input.venue_type = venue_type
@@ -741,7 +775,6 @@ async def _collect_with_retry(
             return
 
         except Exception as e:
-            first_attempt = False
             if not retry_forever:
                 raise
 
@@ -1057,10 +1090,11 @@ async def _process_single_file(
                     await _checkpoint_state_async(state)
             return
 
+        entry_query_input = _entry_query_input(entry)
+        entry_issns = _query_issns(entry_query_input)
         if mode == "collect":
             collect_cache_key = _build_collect_cache_key_raw(
-                entry.journal_name,
-                entry.venue_type,
+                entry.journal_name, entry.venue_type, entry_issns
             )
 
             if collect_dedupe_cache is not None:
@@ -1085,10 +1119,6 @@ async def _process_single_file(
                     raise ValueError("Collect dedupe cache owner future is missing")
 
                 try:
-                    prepared_query_input = input_normalizer.normalize(
-                        entry.journal_name
-                    )
-                    prepared_query_input.venue_type = entry.venue_type
                     await _collect_with_retry(
                         venue_name=entry.journal_name,
                         venue_type=entry.venue_type,
@@ -1097,7 +1127,7 @@ async def _process_single_file(
                         detail_logger=detail_logger,
                         status_logger=status_logger,
                         on_retry=_reserve_retry_attempt,
-                        prepared_query_input=prepared_query_input,
+                        prepared_query_input=entry_query_input,
                     )
                     await collect_dedupe_cache.mark_success(
                         collect_cache_key, wait_future
@@ -1108,8 +1138,6 @@ async def _process_single_file(
                     )
                     raise
             else:
-                prepared_query_input = input_normalizer.normalize(entry.journal_name)
-                prepared_query_input.venue_type = entry.venue_type
                 await _collect_with_retry(
                     venue_name=entry.journal_name,
                     venue_type=entry.venue_type,
@@ -1118,7 +1146,7 @@ async def _process_single_file(
                     detail_logger=detail_logger,
                     status_logger=status_logger,
                     on_retry=_reserve_retry_attempt,
-                    prepared_query_input=prepared_query_input,
+                    prepared_query_input=entry_query_input,
                 )
 
             async with state_lock:
@@ -1130,7 +1158,7 @@ async def _process_single_file(
         else:
             if assess_dedupe_cache is not None:
                 assess_key = _build_collect_cache_key_raw(
-                    entry.journal_name, entry.venue_type
+                    entry.journal_name, entry.venue_type, entry_issns
                 )
                 is_owner, future_or_result = await assess_dedupe_cache.get_or_claim(
                     assess_key
@@ -1147,6 +1175,7 @@ async def _process_single_file(
                             detail_logger=detail_logger,
                             status_logger=status_logger,
                             on_retry=_reserve_retry_attempt,
+                            prepared_query_input=entry_query_input,
                         )
                         await assess_dedupe_cache.mark_done(
                             assess_key, assessment, owner_future
@@ -1180,6 +1209,7 @@ async def _process_single_file(
                         detail_logger=detail_logger,
                         status_logger=status_logger,
                         on_retry=_reserve_retry_attempt,
+                        prepared_query_input=entry_query_input,
                     )
                 except ValueError as e:
                     await _write_assessment_error_record(entry_index, e)

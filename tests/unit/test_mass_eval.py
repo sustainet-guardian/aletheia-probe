@@ -278,3 +278,32 @@ async def test_collect_dedupe_cache_reads_existing_keys_and_skips(
     is_owner, wait_future = await cache.claim_or_wait("abc123")
     assert is_owner is False
     assert wait_future is None
+
+
+def test_entry_query_input_carries_the_entry_issn() -> None:
+    entry = BibtexEntry(
+        key="k",
+        journal_name="Nature",
+        entry_type="article",
+        venue_type=VenueType.JOURNAL,
+        issn="0028-0836, 1476-4687",
+        doi="10.1038/x",
+        url="https://example.org/x",
+    )
+
+    query_input = mass_eval._entry_query_input(entry)
+
+    assert query_input.venue_type == VenueType.JOURNAL
+    assert mass_eval._query_issns(query_input) == ("0028-0836", "1476-4687")
+    assert query_input.doi is None
+    assert query_input.url is None
+
+
+def test_dedupe_key_separates_entries_with_other_issns() -> None:
+    key = mass_eval._build_collect_cache_key_raw
+    assert key("Nature", VenueType.JOURNAL, ()) != key(
+        "Nature", VenueType.JOURNAL, ("0028-0836",)
+    )
+    assert key("Nature", VenueType.JOURNAL, ("1476-4687", "0028-0836")) == key(
+        " nature ", VenueType.JOURNAL, ("0028-0836", "1476-4687")
+    )
