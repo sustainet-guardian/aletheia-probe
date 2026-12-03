@@ -40,6 +40,34 @@ def test_citation_forms_share_one_key(name: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("title", "other"),
+    [
+        ("Proceedings of Science", "Science"),
+        ("Proceedings of the IEEE", "IEEE"),
+        ("Proc. Interspeech 2023", "Interspeech"),
+    ],
+)
+def test_proceedings_of_one_word_keeps_the_prefix(title: str, other: str) -> None:
+    """A title "Proceedings of X" does not get the key of the venue "X" (#1187)."""
+    assert venue_key(title).key == "proceedings of " + other.lower()
+    assert venue_key(title).key != venue_key(other).key
+
+
+def test_proceedings_of_one_word_has_one_spelling() -> None:
+    """Abbreviated and "of the" forms of a one-word title share the key."""
+    keys = {
+        venue_key(name).key
+        for name in (
+            "Proceedings of the IEEE",
+            "Proc. IEEE",
+            "Proc. of the IEEE",
+            "In Proceedings of the IEEE",
+        )
+    }
+    assert keys == {"proceedings of ieee"}
+
+
+@pytest.mark.parametrize(
     ("name", "key", "acronym"),
     [
         (

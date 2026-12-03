@@ -608,10 +608,6 @@ _KEY_TRAILING_ACRONYM = re.compile(r"\s*\(([A-Z][A-Za-z0-9&/+'`’\- ]{0,30})\)\
 _KEY_BARE_ACRONYM = re.compile(r"^[A-Z][A-Za-z0-9&/+'\-]*$")
 _KEY_SUBSTITUTIONS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"[‐-―\-_/]"), " "),
-    (
-        re.compile(r"^\s*(in\s+)?(proceedings|proc\.?)\s+(of\s+)?(the\s+)?"),
-        "",
-    ),
     (re.compile(r"\b(19|20)\d{2}\b"), " "),
     (re.compile(r"\b\d+(st|nd|rd|th|e|re|eme)\b"), " "),
     # "Thirty-Eighth": the hyphen is a space by now
@@ -627,6 +623,26 @@ _KEY_SUBSTITUTIONS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"^\s*the\s+"), ""),
     (re.compile(r"\s+"), " "),
 ]
+# "proceedings of the ..." after the substitutions above (punctuation is gone)
+_KEY_PROCEEDINGS_PREFIX = re.compile(r"^(in )?(proceedings|proc)( of)?( the)? (.+)$")
+
+
+def _without_proceedings_prefix(key: str) -> str:
+    """Drop "Proceedings of (the)" unless only one word would remain.
+
+    "Proceedings of the 2023 ACM Conference on X" names an edition of
+    "ACM Conference on X". With one word left, the prefix is part of a title
+    ("Proceedings of Science", "Proceedings of the IEEE"): it is kept, in
+    one spelling, so that such a title does not get the key of another
+    venue ("Science", "IEEE").
+    """
+    match = _KEY_PROCEEDINGS_PREFIX.match(key)
+    if not match:
+        return key
+    rest = match.group(5)
+    if len(rest.split()) >= 2:
+        return rest
+    return f"proceedings of {rest}"
 
 
 def _acronym_core(text: str) -> str:
@@ -638,7 +654,8 @@ def venue_key(name: str) -> VenueKey:
     """Return the edition-independent lookup key of a venue name.
 
     The key is the same for a venue's editions and the usual citation forms:
-    it is lowercase and ASCII-folded, drops "Proceedings of (the)", years,
+    it is lowercase and ASCII-folded, drops "Proceedings of (the)" (unless
+    only one word would remain), years,
     ordinals, "Part/Volume N", content in brackets and punctuation, and
     separates a leading acronym prefix ("CCS '23:") or a trailing acronym in
     parentheses. That acronym is returned separately and is not part of the
@@ -679,7 +696,7 @@ def venue_key(name: str) -> VenueKey:
     text = text.replace("&", " and ")
     for pattern, replacement in _KEY_SUBSTITUTIONS:
         text = pattern.sub(replacement, text)
-    return VenueKey(text.strip(), acronym)
+    return VenueKey(_without_proceedings_prefix(text.strip()), acronym)
 
 
 def normalize_case(text: str) -> str:
