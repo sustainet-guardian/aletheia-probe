@@ -435,6 +435,16 @@ jobs:
         print(f'Platform validation: {status}')
         "
 
+    # upload-artifact needs all files below one root; on Windows the log
+    # directory is on another drive than the workspace.
+    - name: Collect logs
+      if: always()
+      shell: bash
+      run: |
+        mkdir -p ci-logs
+        log_dir=$(python -c "from aletheia_probe.paths import log_dir; print(log_dir())")
+        cp -r "$log_dir"/. ci-logs/ 2>/dev/null || true
+
     - name: Archive test artifacts
       uses: actions/upload-artifact@v7.0.1
       if: always()
@@ -442,9 +452,7 @@ jobs:
         name: integration-artifacts-${{ matrix.os }}-py${{ matrix.python-version }}
         path: |
           sample_test.bib
-          ~/.local/state/aletheia-probe/log/
-          ~/Library/Logs/aletheia-probe/
-          ~\AppData\Local\aletheia-probe\Logs\
+          ci-logs/
 
   performance-tests:
     name: Performance Tests
