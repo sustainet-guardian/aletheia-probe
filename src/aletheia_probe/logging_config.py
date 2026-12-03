@@ -16,6 +16,8 @@ import sys
 import threading
 from pathlib import Path
 
+from . import paths
+
 
 # Logger names
 DETAIL_LOGGER_NAME = "aletheia_probe.detail"
@@ -79,7 +81,7 @@ def setup_logging(log_dir: Path | None = None) -> tuple[logging.Logger, logging.
     that are otherwise healthy.
 
     Args:
-        log_dir: Directory for log file. If None, uses .aletheia-probe/ in current directory
+        log_dir: Directory for log file. If None, uses ``paths.log_dir()``
 
     Returns:
         Tuple of (detail_logger, status_logger)
@@ -87,7 +89,7 @@ def setup_logging(log_dir: Path | None = None) -> tuple[logging.Logger, logging.
     global _listener
 
     if log_dir is None:
-        log_dir = Path.cwd() / ".aletheia-probe"
+        log_dir = paths.log_dir()
 
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = log_dir / "aletheia-probe.log"

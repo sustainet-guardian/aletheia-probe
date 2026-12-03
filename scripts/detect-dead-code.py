@@ -273,6 +273,8 @@ class CLIRunner:
         # Create temporary config directory
         config_dir = Path.cwd() / ".aletheia-probe"
         config_dir.mkdir(exist_ok=True)
+        # Keep cache, logs and data of the runs in this directory (#1173)
+        os.environ["ALETHEIA_PROBE_HOME"] = str(config_dir)
 
         # Create default config with retraction_watch enabled
         config_default = """cache:

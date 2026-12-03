@@ -47,6 +47,7 @@ dependencies = [
     "pypdf>=3.0.0",
     "pybtex>=0.24.0",
     "openpyxl>=3.0.0",
+    "platformdirs>=3.0.0",
 ]
 
 [project.urls]

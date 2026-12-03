@@ -107,7 +107,7 @@ async def _async_json_eval_main(
     retry_forever: bool,
     max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
     checkpoint_interval_seconds: int = CHECKPOINT_INTERVAL_SECONDS,
-    collect_cache_file: str | None = ".aletheia-probe/mass-eval-collect-cache.keys",
+    collect_cache_file: str | None = None,
     cache_ttl_hours: int = MASS_EVAL_DEFAULT_CACHE_TTL_HOURS,
     max_parallel_files: int = DEFAULT_MAX_PARALLEL_FILES,
     require_identifier: bool = False,

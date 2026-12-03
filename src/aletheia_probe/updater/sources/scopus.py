@@ -9,6 +9,7 @@ from typing import Any
 
 from openpyxl import load_workbook
 
+from ... import paths
 from ...cache import DataSourceManager
 from ...config import get_config_manager
 from ...enums import AssessmentType
@@ -30,10 +31,10 @@ class ScopusSource(DataSource):
 
         Args:
             data_dir: Directory to search for Scopus files.
-                     Defaults to .aletheia-probe/scopus/ in current directory
+                     Defaults to ``scopus/`` in ``paths.data_dir()``
         """
         if data_dir is None:
-            data_dir = Path.cwd() / ".aletheia-probe" / "scopus"
+            data_dir = paths.data_dir() / "scopus"
         self.data_dir = data_dir
         self.file_path: Path | None = None
 

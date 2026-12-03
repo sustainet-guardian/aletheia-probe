@@ -89,16 +89,14 @@ class TestSetupLogging:
         assert log_file.exists()
         assert log_file.is_file()
 
-    def test_setup_logging_uses_default_directory_when_none(self, tmp_path) -> None:
-        """Test that setup_logging uses .aletheia-probe in cwd when log_dir is None."""
-        with patch("pathlib.Path.cwd", return_value=tmp_path):
-            detail_logger, status_logger = setup_logging(log_dir=None)
+    def test_setup_logging_uses_default_directory_when_none(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        """Without log_dir, the log file is in the log directory (#1173)."""
+        monkeypatch.setenv("ALETHEIA_PROBE_HOME", str(tmp_path / "home"))
+        setup_logging(log_dir=None)
 
-            expected_dir = tmp_path / ".aletheia-probe"
-            expected_log_file = expected_dir / "aletheia-probe.log"
-
-            assert expected_dir.exists()
-            assert expected_log_file.exists()
+        assert (tmp_path / "home" / "aletheia-probe.log").exists()
 
     def test_setup_logging_returns_correct_loggers(self, temp_log_dir) -> None:
         """Test that setup_logging returns detail and status logger instances."""

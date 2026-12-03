@@ -6,13 +6,13 @@ Complete reference for configuring the Journal Assessment Tool.
 
 - **View current config**: `aletheia-probe config` displays the complete configuration
 - **Override settings**: Use the same YAML schema structure to override any configuration option
-- **Config file location**: `.aletheia-probe/config.yaml` in your project directory
+- **Config file location**: `config.yaml` in the configuration directory (Linux: `~/.config/aletheia-probe/`), or `--config FILE`; see [Files and Directories](#files-and-directories)
 
 ## Table of Contents
 
 1. [Overview](#overview)
 2. [Configuration File Format](#configuration-file-format)
-3. [Configuration Locations](#configuration-locations)
+3. [Files and Directories](#files-and-directories)
 4. [Backend Configuration](#backend-configuration)
 5. [Assessment Heuristics](#assessment-heuristics)
 6. [Output Configuration](#output-configuration)
@@ -35,18 +35,34 @@ output:        # Output formatting options
 cache:         # Cache and synchronization settings
 ```
 
-## Configuration Locations
+## Files and Directories
 
-The tool searches for configuration files in this order:
+The tool keeps its files in the user directories of the operating system,
+independent of the directory you run it from:
 
-1. **Command line**: File specified with `--config /path/to/config.yaml`
-2. **Project directory**: `.aletheia-probe/config.yaml` (recommended)
-3. **User directory**: `~/.config/aletheia-probe/config.yaml`
-4. **System directory**: `/etc/aletheia-probe/config.yaml`
+| What | Linux | macOS | Windows |
+|---|---|---|---|
+| Configuration (`config.yaml`) | `~/.config/aletheia-probe/` | `~/Library/Application Support/aletheia-probe/` | `%LOCALAPPDATA%\aletheia-probe\` |
+| Data: cache database (`cache.db`), DOAJ and Scopus files (`doaj/`, `scopus/`) | `~/.local/share/aletheia-probe/` | `~/Library/Application Support/aletheia-probe/` | `%LOCALAPPDATA%\aletheia-probe\` |
+| Downloads that can be fetched again: DBLP dump (`dblp/`) | `~/.cache/aletheia-probe/` | `~/Library/Caches/aletheia-probe/` | `%LOCALAPPDATA%\aletheia-probe\Cache\` |
+| Log files (`aletheia-probe.log`) | `~/.local/state/aletheia-probe/log/` | `~/Library/Logs/aletheia-probe/` | `%LOCALAPPDATA%\aletheia-probe\Logs\` |
+| `mass-eval` and `json` state | `~/.local/state/aletheia-probe/` | `~/Library/Application Support/aletheia-probe/` | `%LOCALAPPDATA%\aletheia-probe\` |
 
-The first file found is used. Later files are ignored.
+On Linux the `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and
+`XDG_STATE_HOME` variables are respected.
 
-**Recommended**: Place your configuration in `.aletheia-probe/config.yaml` within your project directory for project-specific settings.
+**One directory for everything:** if the environment variable
+`ALETHEIA_PROBE_HOME` is set, all of the above are that one directory. This
+keeps separate caches apart, for example for a benchmark:
+
+```bash
+ALETHEIA_PROBE_HOME=/data/run-2601 aletheia-probe sync
+ALETHEIA_PROBE_HOME=/data/run-2601 aletheia-probe json --mode assess --output-dir out/ input/
+```
+
+The configuration file is `config.yaml` in the configuration directory, or
+the file given with `--config /path/to/config.yaml`. The cache database can
+also be set with `cache.db_path`.
 
 ## Backend Configuration
 
@@ -292,7 +308,7 @@ backends:
 ```
 
 **Behavior**:
-- Downloads and caches the complete DBLP XML dump (`dblp.xml.gz`) locally in `.aletheia-probe/dblp/`
+- Downloads and caches the complete DBLP XML dump (`dblp.xml.gz`) locally in `dblp/` of the download directory ([Files and Directories](#files-and-directories))
 - Extracts venue series from DBLP `conf/*` and `journals/*` entries
 - Stores every name of a conference series: the booktitles of its records (acronyms such as `CCS` and names such as `IEEE Symposium on Security and Privacy`) and the full names its proceedings titles give for the acronym (`ACM SIGSAC Conference on Computer and Communications Security`), one spelling per venue key
 - Sync cadence is monthly by default due dump size (~1 GB compressed)
@@ -379,7 +395,7 @@ backends:
 - `cache_ttl_hours`: How long cached Scopus data remains valid. Default is 720 hours (30 days). Since Scopus uses user-provided static files, longer cache periods are appropriate.
 
 **Important Notes**:
-- Scopus backend requires manual setup - users must download and place Scopus journal list Excel file in `.aletheia-probe/scopus/` in the working directory, see [Manually Provided Data Sources](manual-data-sources.md)
+- Scopus backend requires manual setup - users must download and place Scopus journal list Excel file in `scopus/` of the data directory ([Files and Directories](#files-and-directories)), see [Manually Provided Data Sources](manual-data-sources.md)
 - This backend identifies legitimate journals indexed in Scopus
 - Backend remains inactive until Scopus data file is provided
 

@@ -20,9 +20,6 @@ CONFIDENCE_THRESHOLD_LOW: float = 0.3
 # Agreement bonuses
 AGREEMENT_BONUS_AMOUNT: float = 0.05
 
-# Cache database path
-DEFAULT_CACHE_DB_PATH: str = ".aletheia-probe/cache.db"  # Relative to current directory
-
 # Default configuration values
 # Default backend configuration
 DEFAULT_BACKEND_WEIGHT: float = 0.8

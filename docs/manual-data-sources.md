@@ -4,20 +4,21 @@ Most backends fetch their data automatically during `aletheia-probe sync`.
 Three backends instead read a **file that you download yourself**, because
 their providers do not offer a stable, directly downloadable URL.
 
-Each one looks for its file in a fixed directory under `.aletheia-probe/` in
-your **current working directory**, and only accepts filenames matching a
-fixed pattern. If no matching file is found, the backend is skipped during
+Each one looks for its file in a fixed directory (see
+[Files and Directories](configuration.md#files-and-directories); with
+`ALETHEIA_PROBE_HOME` set, all of them are under that directory), and only
+accepts filenames matching a fixed pattern. If no matching file is found, the backend is skipped during
 sync with a message such as:
 
 ```
-doaj: No DOAJ journal list found in /path/to/.aletheia-probe/doaj
+doaj: No DOAJ journal list found in /home/user/.local/share/aletheia-probe/doaj
 ```
 
-| Backend | Place file in | Filename must match | Adds |
+| Backend | Place file in (Linux) | Filename must match | Adds |
 |---------|---------------|---------------------|------|
-| `scopus` | `.aletheia-probe/scopus/` | `ext_list_*.xlsx` | ~30,000 indexed journals |
-| `doaj` | `.aletheia-probe/doaj/` | `doaj_journalcsv_*.csv` | ~23,000 open-access journals |
-| `dblp_venues` | `.aletheia-probe/dblp/` | `dblp.xml.gz` (exact name) | CS conference and journal venues |
+| `scopus` | `~/.local/share/aletheia-probe/scopus/` (data directory) | `ext_list_*.xlsx` | ~30,000 indexed journals |
+| `doaj` | `~/.local/share/aletheia-probe/doaj/` (data directory) | `doaj_journalcsv_*.csv` | ~23,000 open-access journals |
+| `dblp_venues` | `~/.cache/aletheia-probe/dblp/` (download directory) | `dblp.xml.gz` (exact name) | CS conference and journal venues |
 
 If several matching files are present, the most recently modified one is used.
 
@@ -35,11 +36,11 @@ classifications for paywalled journals, which DOAJ does not cover.
      `ext_list_Oct_2026.xlsx`), or
    - the October 2024 list from
      [researchgate.net](https://www.researchgate.net/publication/384898389_Last_Update_of_Scopus_Indexed_Journal's_List_-_October_2024)
-2. Place it in `.aletheia-probe/scopus/`, keeping the `ext_list_` prefix:
+2. Place it in `scopus/` of the data directory, keeping the `ext_list_` prefix:
 
    ```bash
-   mkdir -p .aletheia-probe/scopus/
-   cp ~/Downloads/ext_list_Oct_2026.xlsx .aletheia-probe/scopus/
+   mkdir -p ~/.local/share/aletheia-probe/scopus/
+   cp ~/Downloads/ext_list_Oct_2026.xlsx ~/.local/share/aletheia-probe/scopus/
    ```
 
 3. Run `aletheia-probe sync scopus`
@@ -52,11 +53,11 @@ classifications for paywalled journals, which DOAJ does not cover.
 a `legitimate` classification.
 
 1. Download the journals CSV from <https://doaj.org/csv>
-2. Place it in `.aletheia-probe/doaj/` under its downloaded name:
+2. Place it in `doaj/` of the data directory under its downloaded name:
 
    ```bash
-   mkdir -p .aletheia-probe/doaj/
-   cp ~/Downloads/doaj_journalcsv_20260810_2320_utf8.csv .aletheia-probe/doaj/
+   mkdir -p ~/.local/share/aletheia-probe/doaj/
+   cp ~/Downloads/doaj_journalcsv_20260810_2320_utf8.csv ~/.local/share/aletheia-probe/doaj/
    ```
 
    Both of DOAJ's naming schemes are accepted — the current
@@ -83,11 +84,11 @@ acronym-based venue expansion (e.g. resolving `NeurIPS` or `ICSE` to a venue).
    curl -L -o dblp.xml.gz https://dblp.org/xml/dblp.xml.gz
    gzip -t dblp.xml.gz   # verify the download
    ```
-2. Place it in `.aletheia-probe/dblp/` under its exact name:
+2. Place it in `dblp/` of the download directory under its exact name:
 
    ```bash
-   mkdir -p .aletheia-probe/dblp/
-   cp ~/Downloads/dblp.xml.gz .aletheia-probe/dblp/
+   mkdir -p ~/.cache/aletheia-probe/dblp/
+   cp ~/Downloads/dblp.xml.gz ~/.cache/aletheia-probe/dblp/
    ```
 
 3. Run `aletheia-probe sync dblp_venues`. DBLP is a large dataset and is not

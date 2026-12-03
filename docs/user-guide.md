@@ -407,16 +407,16 @@ and overwrite only those parameters you want to change.
 
 ### Configuration File Locations
 
-The tool looks for configuration files in this order:
-1. File specified by `--config` option
-2. `.aletheia-probe/config.yaml`
-3. `./config/config.yaml`
-4. `~/.config/aletheia-probe/config.yaml`
-5. `/etc/aletheia-probe/config.yaml`
+The tool reads the file given with `--config`, otherwise `config.yaml` in the
+configuration directory (Linux: `~/.config/aletheia-probe/`; macOS:
+`~/Library/Application Support/aletheia-probe/`; Windows:
+`%LOCALAPPDATA%\aletheia-probe\`). If `ALETHEIA_PROBE_HOME` is set, all files
+of the tool, including `config.yaml`, are in that directory. See
+[Files and Directories](configuration.md#files-and-directories).
 
 ### Basic Configuration
 
-Create `./.aletheia-probe/config.yaml`:
+Create `~/.config/aletheia-probe/config.yaml`:
 
 ```yaml
 # Backend configuration
@@ -833,7 +833,7 @@ For detailed troubleshooting information, see the **[Troubleshooting Guide](trou
 - Installation and setup issues
 - Data sync problems (including Git dependency issues)
 - Assessment and cache issues
-- Log file analysis (`.aletheia-probe/aletheia-probe.log` in current directory)
+- Log file analysis (`aletheia-probe.log` in the log directory, Linux: `~/.local/state/aletheia-probe/log/`)
 - Bug reporting guidelines
 
 ### Custom Backends
