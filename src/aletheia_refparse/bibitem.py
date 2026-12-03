@@ -29,9 +29,17 @@ from .identity import identity_basis
 from .record import Entry, SourceRecord, sha256_of_bytes
 
 
-PARSER_VERSION = "0.4.3"
+PARSER_VERSION = "0.4.4"
 
-_ENV_RE = re.compile(r"\\begin\{thebibliography\}.*?\\end\{thebibliography\}", re.S)
+# The environment is thebibliography, or mcitethebibliography (achemso, mciteplus),
+# which has the same \bibitem entries.
+_ENV_RE = re.compile(
+    r"\\begin\{(m?citethebibliography|thebibliography)\}.*?\\end\{\1\}", re.S
+)
+_BEGIN_ENV_RE = re.compile(
+    r"\\begin\{m?citethebibliography\}|\\begin\{thebibliography\}"
+)
+_END_ENV_RE = re.compile(r"\\end\{m?citethebibliography\}|\\end\{thebibliography\}")
 _ITEM_RE = re.compile(r"\\bibitem\s*(?:\[[^\]]*\]\s*)?\{([^}]+)\}")
 _DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"<>{}]+")
 # New-style identifiers, also as a macro argument: "\mn@eprint {arXiv} {1509.08473}".
@@ -118,9 +126,14 @@ def find_bibitems(text: str) -> list[BibitemItem]:
     for index, match in enumerate(matches):
         end = matches[index + 1].start() if index + 1 < len(matches) else len(body)
         raw = body[match.end() : end]
-        raw = raw.replace("\\end{thebibliography}", "").strip()
+        raw = _END_ENV_RE.sub("", raw).strip()
         items.append(BibitemItem(key=match.group(1), raw_text=raw))
     return items
+
+
+def has_bibitem_environment(text: str) -> bool:
+    """Return True if the text has an uncommented thebibliography (or mcitethebibliography) opening."""
+    return _BEGIN_ENV_RE.search(_strip_comments(text)) is not None
 
 
 def _valid_issn(digits: str) -> bool:
