@@ -1162,6 +1162,17 @@ class QueryDispatcher:
                 reasoning.append(
                     "⚠️ High retraction rate corroborates predatory classification"
                 )
+        elif total_predatory_weight == total_legitimate_weight:
+            # Conflicting evidence of equal weight is no evidence for either
+            # side: the venue needs a closer look
+            assessment = AssessmentType.SUSPICIOUS
+            confidence = min(0.9, total_predatory_weight / total_weight)
+            overall_score = total_predatory_weight / total_weight
+            reasoning.insert(
+                0,
+                "Classified as suspicious: predatory and legitimate evidence "
+                "of equal weight",
+            )
         else:
             # Predatory list evidence exists but legitimate evidence is stronger
             assessment = AssessmentType.LEGITIMATE
