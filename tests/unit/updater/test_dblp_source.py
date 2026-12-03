@@ -368,3 +368,61 @@ async def test_download_installs_valid_gzip_dump(mirror_source: DblpVenueSource)
     with gzip.open(mirror_source.dump_path, "rb") as f:
         assert f.read() == b"<dblp></dblp>"
     assert _part_files(mirror_source) == []
+
+
+def test_conference_series_keeps_full_names_of_all_editions(
+    source: DblpVenueSource,
+):
+    """All names of a series are kept: acronym, full names, other booktitles."""
+    xml_content = """
+<dblp>
+  <proceedings key="conf/ccs/1995">
+    <title>Proceedings of the 2nd ACM Conference on Computer and Communications
+    Security, CCS '95, Fairfax, VA, USA</title>
+    <booktitle>CCS</booktitle>
+    <year>1995</year>
+  </proceedings>
+  <proceedings key="conf/ccs/2021">
+    <title>CCS '21: 2021 ACM SIGSAC Conference on Computer and Communications
+    Security, Virtual Event, Republic of Korea</title>
+    <booktitle>CCS</booktitle>
+    <year>2021</year>
+  </proceedings>
+  <proceedings key="conf/ccs/2022">
+    <title>Proceedings of the 2022 ACM SIGSAC Conference on Computer and
+    Communications Security, CCS 2022, Los Angeles, CA, USA</title>
+    <booktitle>CCS</booktitle>
+    <year>2022</year>
+  </proceedings>
+  <inproceedings key="conf/ccs/2022/p1">
+    <booktitle>CCS</booktitle>
+    <year>2022</year>
+  </inproceedings>
+  <inproceedings key="conf/sp/2019w/p1">
+    <booktitle>IEEE Symposium on Security and Privacy Workshops</booktitle>
+    <year>2019</year>
+  </inproceedings>
+  <inproceedings key="conf/sp/2020/p1">
+    <booktitle>IEEE Symposium on Security and Privacy</booktitle>
+    <year>2020</year>
+  </inproceedings>
+</dblp>
+"""
+    _write_gz(source.dump_path, xml_content)
+
+    names: dict[str, list[str]] = {}
+    for entry in source._parse_dump_file():
+        names.setdefault(entry["metadata"]["dblp_series"], []).append(
+            entry["journal_name"]
+        )
+
+    assert names["ccs"] == [
+        "CCS",
+        "Proceedings of the 2nd ACM Conference on Computer and Communications Security",
+        "Proceedings of the 2022 ACM SIGSAC Conference on Computer and "
+        "Communications Security",
+    ]
+    assert names["sp"] == [
+        "IEEE Symposium on Security and Privacy Workshops",
+        "IEEE Symposium on Security and Privacy",
+    ]

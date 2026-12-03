@@ -18,10 +18,9 @@ from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 
-from aletheia_probe.normalizer import venue_key
+from aletheia_probe.venue_names import booktitle_acronym, name_for_acronym
 
 from ..evidence import Evidence
-from ..names import is_acronym, is_name
 
 
 SOURCE = "dblp"
@@ -35,10 +34,6 @@ _FIELD = {
     for name in ("booktitle", "title")
 }
 _TAG = re.compile(r"<[^>]+>")
-# "HCI (12)", "ICA3PP (2)": the volume number of a multi-volume edition
-_VOLUME_SUFFIX = re.compile(r"\s*\(\d+\)$")
-# "SocialNLP@NAACL": the host conference of a workshop
-_HOST_SUFFIX = re.compile(r"@.*$")
 
 
 def _field(record: str, name: str) -> str | None:
@@ -46,49 +41,6 @@ def _field(record: str, name: str) -> str | None:
     if not match:
         return None
     return " ".join(html.unescape(_TAG.sub("", match.group(1))).split())
-
-
-def _acronym(booktitle: str) -> str | None:
-    """The acronym of a booktitle, or None if it is not an acronym."""
-    text = _HOST_SUFFIX.sub("", _VOLUME_SUFFIX.sub("", booktitle)).strip()
-    return text if is_acronym(text) else None
-
-
-def name_for_acronym(title: str, acronym: str) -> str | None:
-    """The venue name that a proceedings title gives for an acronym.
-
-    Args:
-        title: The proceedings title, e.g. "Full Name, ACR 2023, City, ...".
-        acronym: The acronym from the booktitle.
-
-    Returns:
-        The full name, or None if the title does not tie a conference name
-        to the acronym.
-    """
-    segments = [segment.strip() for segment in title.split(", ")]
-    folded = acronym.casefold()
-    edition = re.compile(
-        rf"^{re.escape(acronym)}(@\S+)?\s*['`’]?\d{{2,4}}\b", re.IGNORECASE
-    )
-    for index, segment in enumerate(segments):
-        key = venue_key(segment)
-        if key.acronym and key.acronym.casefold() == folded and key.key:
-            # "CCS '21: Name" or "Name (LCN 2003)"; the name may contain
-            # commas, so it is everything up to this segment.
-            candidate = ", ".join(segments[: index + 1])
-        elif edition.match(segment):
-            # "Name, ACR 2023, City": everything before; "ACR 2023, Name, ...":
-            # the next segment.
-            if index > 0:
-                candidate = ", ".join(segments[:index])
-            elif index + 1 < len(segments):
-                candidate = segments[index + 1]
-            else:
-                return None
-        else:
-            continue
-        return candidate if is_name(candidate, needs_event_word=True) else None
-    return None
 
 
 def _records(dump_path: Path) -> Iterator[tuple[str, str]]:
@@ -120,7 +72,7 @@ def extract(dump_path: Path) -> Iterator[Evidence]:
         title = _field(record, "title")
         if not booktitle or not title:
             continue
-        acronym = _acronym(booktitle)
+        acronym = booktitle_acronym(booktitle)
         if not acronym:
             continue
         name = name_for_acronym(title, acronym)
