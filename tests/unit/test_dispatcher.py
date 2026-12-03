@@ -455,6 +455,65 @@ class TestQueryDispatcher:
             assert result.confidence > 0.7
             assert "legitimate" in " ".join(result.reasoning).lower()
 
+    @staticmethod
+    def _list_result(
+        name: str, assessment: AssessmentType, evidence: EvidenceType, confidence: float
+    ) -> BackendResult:
+        return BackendResult(
+            fallback_chain=QueryFallbackChain([]),
+            backend_name=name,
+            status=BackendStatus.FOUND,
+            confidence=confidence,
+            assessment=assessment,
+            data={},
+            sources=[],
+            response_time=0.1,
+            evidence_type=evidence.value,
+        )
+
+    @pytest.mark.parametrize(
+        ("predatory_confidence", "expected"),
+        [
+            (0.95, AssessmentType.SUSPICIOUS),
+            (0.96, AssessmentType.PREDATORY),
+            (0.94, AssessmentType.LEGITIMATE),
+        ],
+    )
+    def test_calculate_assessment_predatory_and_legitimate_list(
+        self, dispatcher, sample_query_input, predatory_confidence, expected
+    ):
+        """Equal predatory and legitimate list weight is suspicious (#1161)."""
+        results = [
+            self._list_result(
+                "core_conferences",
+                AssessmentType.LEGITIMATE,
+                EvidenceType.LEGITIMATE_LIST,
+                0.95,
+            ),
+            self._list_result(
+                "kscien_predatory_conferences",
+                AssessmentType.PREDATORY,
+                EvidenceType.PREDATORY_LIST,
+                predatory_confidence,
+            ),
+        ]
+
+        with patch.object(
+            dispatcher.config_manager,
+            "get_backend_config",
+            return_value=Mock(weight=1.0),
+        ):
+            result = dispatcher._calculate_assessment(sample_query_input, results, 1.0)
+
+        assert result.assessment == expected
+        reasoning = " ".join(result.reasoning)
+        if expected == AssessmentType.SUSPICIOUS:
+            assert "equal weight" in reasoning
+            assert result.confidence == pytest.approx(0.475)
+        assert ("stronger legitimate evidence" in reasoning) == (
+            expected == AssessmentType.LEGITIMATE
+        )
+
     def test_calculate_assessment_insufficient_data(
         self, dispatcher, sample_query_input
     ):
