@@ -60,6 +60,17 @@ def entry_texts(text: str) -> dict[str, str]:
     return out
 
 
+def entry_type(entry_text: str) -> str | None:
+    """Return the entry type of an entry text, in lower case, or None.
+
+    The type is the word after the last "@" before the opening brace, as BibTeX
+    reads it. Text before that "@" (for example "@ar@article{...}" or "@@ARTICLE{...}")
+    is not part of the type.
+    """
+    match = _ENTRY_TYPE.search(entry_text)
+    return match.group(1).lower() if match else None
+
+
 def _skip_space(text: str, i: int) -> int:
     """Return the index of the first non-space character at or after i."""
     while i < len(text) and text[i].isspace():
