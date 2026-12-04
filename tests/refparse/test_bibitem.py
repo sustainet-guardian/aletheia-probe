@@ -279,5 +279,21 @@ def test_mcitethebibliography_is_read_like_thebibliography() -> None:
     assert has_bibitem_environment(text)
 
 
+def test_starred_thebibliography_is_read_like_thebibliography(tmp_path: Path) -> None:
+    text = (
+        "\\begin{thebibliography*}{2}\n"
+        "\\bibitem{a} Doe, J. (2020). Title A. \\emph{Journal A}, 1, 2.\n"
+        "\\bibitem{b} Roe, R. (2019). Title B.\n"
+        "\\end{thebibliography*}\n"
+    )
+    items = find_bibitems(text)
+    assert [item.key for item in items] == ["a", "b"]
+    assert "thebibliography" not in items[-1].raw_text
+    assert has_bibitem_environment(text)
+    path = tmp_path / "starred.bbl"
+    path.write_text(text, encoding="utf-8")
+    assert [entry.key for entry in parse_bibitem_file(path).entries] == ["a", "b"]
+
+
 def test_commented_environment_is_not_an_environment() -> None:
     assert not has_bibitem_environment("% \\begin{thebibliography}{00}\n\\cite{x}")
