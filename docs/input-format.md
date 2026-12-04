@@ -56,7 +56,7 @@ Every line has a `schema_version` field. The current value is `"4"`.
 | `source_kind` | string | `bbl`, `bib`, `both` or `none` |
 | `counts` | object or null | Counts as defined in the study's counting rules; `null` where not measured |
 | `file_sha256` | object | SHA-256 of each source file, keyed by file name |
-| `files` | list of objects | One object per bibliography file: `file`, `kind` (`bib`, `bbl_biblatex`, `bbl_bibitem` or `tex_bibitem`), `entries` (count), `error` (string or `null`) |
+| `files` | list of objects | One object per bibliography file: `file`, `kind` (`bib`, `bbl_biblatex`, `bbl_amsrefs`, `bbl_bibitem` or `tex_bibitem`), `entries` (count), `error` (string or `null`) |
 | `tex_files_used` | list of strings | TeX files reached from the main file by `\input`, `\include` or `\subfile`. All TeX files if there is no main file. |
 | `extractor_version`, `parser_version` | string | Versions of the extractor and the parser |
 | `member_class` | string | `tex`, `pdf_only`, `unreadable` or `no_sources` |
@@ -98,6 +98,13 @@ BibTeX fields that the tool reads (added in version 3):
 - `howpublished`: used by the preprint check
 - `eprint`: used by the preprint check
 - `archiveprefix`: not read by the tool; kept for checks in the preprocessing
+
+`bbl_amsrefs` is a `.bbl` written by the amsrefs package (`\begin{biblist}` with
+one `\bib{key}{type}{...}` command per entry). Each command is read as a BibTeX
+entry of the given type. Repeated `author` or `editor` fields are joined with
+` and `. A `date` field that starts with a year is read as `year` when the entry
+has no `year`. `raw_text` is the original `\bib` command. `extraction_method` is
+`amsrefs`.
 
 For entries from `.bbl` and `\bibitem` text (`.bbl` or `thebibliography`) the BibTeX-only fields
 (`author`, `journaltitle`, `series`, `organization`, `isbn`, `howpublished`,

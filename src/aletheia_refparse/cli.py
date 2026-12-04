@@ -13,9 +13,10 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from .amsrefs import has_biblist_environment, parse_amsrefs_file
 from .bibitem import parse_bibitem_file
 from .biblatex import parse_biblatex_file
-from .bibtex import parse_bib_file
+from .bibtex import decode_bibtex, parse_bib_file
 from .record import SourceRecord
 
 
@@ -91,10 +92,12 @@ def bibitem2jsonl(argv: Sequence[str] | None = None) -> int:
 
 
 def _parse_bbl(path: Path) -> SourceRecord:
-    """Read a `.bbl` file: biblatex format if it has the biblatex header, else bibitem."""
-    head = path.read_bytes()[:400]
-    if b"biblatex bbl format" in head:
+    """Read a `.bbl` file: biblatex, amsrefs (biblist) or else bibitem."""
+    data = path.read_bytes()
+    if b"biblatex bbl format" in data[:400]:
         return parse_biblatex_file(path)
+    if has_biblist_environment(decode_bibtex(data)):
+        return parse_amsrefs_file(path)
     return parse_bibitem_file(path)
 
 

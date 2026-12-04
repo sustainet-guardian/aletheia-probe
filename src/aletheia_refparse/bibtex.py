@@ -200,7 +200,38 @@ def parse_bib_file(path: Path, *, allow_relaxed: bool = True) -> SourceRecord:
             relaxed when that is allowed).
     """
     data = path.read_bytes()
-    sha = sha256_of_bytes(data)
+    return parse_bibtex_bytes(
+        data, path.name, sha256_of_bytes(data), allow_relaxed=allow_relaxed
+    )
+
+
+def parse_bibtex_bytes(
+    data: bytes,
+    source_file: str,
+    sha: str,
+    *,
+    allow_relaxed: bool = True,
+    extraction_method: str = "bib",
+) -> SourceRecord:
+    """Parse BibTeX data that is already read from a file.
+
+    Used by `parse_bib_file` and by the readers of other formats that are
+    converted to BibTeX first (see `amsrefs`). The rules are the same as for
+    `parse_bib_file`.
+
+    Args:
+        data: The BibTeX text as bytes.
+        source_file: File name stored in each entry.
+        sha: SHA-256 stored in each entry (of the file the data came from).
+        allow_relaxed: See `parse_bib_file`.
+        extraction_method: Value stored in the record, e.g. "bib" or "amsrefs".
+
+    Returns:
+        A SourceRecord with one Entry per BibTeX entry, in file order.
+
+    Raises:
+        pybtex.scanner.PybtexError: If the data cannot be parsed.
+    """
     note: str | None = None
     try:
         bib = _parse(data, strict=True)
@@ -212,7 +243,7 @@ def parse_bib_file(path: Path, *, allow_relaxed: bool = True) -> SourceRecord:
         bib = _parse(data, strict=False)
         mode = "relaxed"
     record = SourceRecord(
-        extraction_method="bib",
+        extraction_method=extraction_method,
         parser_version=PARSER_VERSION,
         parse_mode=mode,
         parse_note=note,
@@ -221,7 +252,7 @@ def parse_bib_file(path: Path, *, allow_relaxed: bool = True) -> SourceRecord:
     raw_texts = entry_texts(text)
     macros = string_macros(text)
     for key, entry in bib.entries.items():
-        built = _entry_from_bibtex(entry, key, path.name, sha)
+        built = _entry_from_bibtex(entry, key, source_file, sha)
         raw = raw_texts.get(key)
         if raw is not None:
             # pybtex keeps text before a second "@" in the type; the raw text does not.
