@@ -34,11 +34,11 @@ def _assessment() -> AssessmentResult:
 
 
 class TestAddEntryIdentifiers:
-    """Tests for BibtexBatchAssessor._add_entry_identifiers."""
+    """Tests for BibtexBatchAssessor.add_entry_identifiers."""
 
     def test_url_and_doi_are_set(self) -> None:
         query = input_normalizer.normalize("Journal of Testing")
-        BibtexBatchAssessor._add_entry_identifiers(
+        BibtexBatchAssessor.add_entry_identifiers(
             query, _entry(url=" https://example.org/a/1 ", doi="10.1234/abc")
         )
         assert query.url == "https://example.org/a/1"
@@ -46,13 +46,13 @@ class TestAddEntryIdentifiers:
 
     def test_empty_fields_stay_none(self) -> None:
         query = input_normalizer.normalize("Journal of Testing")
-        BibtexBatchAssessor._add_entry_identifiers(query, _entry(url="  ", doi=""))
+        BibtexBatchAssessor.add_entry_identifiers(query, _entry(url="  ", doi=""))
         assert query.url is None
         assert query.doi is None
 
     def test_issn_field_fills_issn_and_eissn(self) -> None:
         query = input_normalizer.normalize("Journal of Testing")
-        BibtexBatchAssessor._add_entry_identifiers(
+        BibtexBatchAssessor.add_entry_identifiers(
             query, _entry(issn="0028-0836, 1476-4687")
         )
         assert query.normalized_venue is not None
@@ -66,14 +66,14 @@ class TestAddEntryIdentifiers:
 
     def test_issn_in_name_takes_precedence(self) -> None:
         query = input_normalizer.normalize("Journal of Testing ISSN 1234-5679")
-        BibtexBatchAssessor._add_entry_identifiers(query, _entry(issn="0028-0836"))
+        BibtexBatchAssessor.add_entry_identifiers(query, _entry(issn="0028-0836"))
         assert query.normalized_venue is not None
         assert query.normalized_venue.issn == "1234-5679"
         assert query.normalized_venue.eissn == "0028-0836"
 
     def test_invalid_issn_is_ignored(self) -> None:
         query = input_normalizer.normalize("Journal of Testing")
-        BibtexBatchAssessor._add_entry_identifiers(query, _entry(issn="n/a"))
+        BibtexBatchAssessor.add_entry_identifiers(query, _entry(issn="n/a"))
         assert query.normalized_venue is not None
         assert query.normalized_venue.issn is None
 

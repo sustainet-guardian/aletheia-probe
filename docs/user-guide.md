@@ -215,6 +215,10 @@ source archives) can be assessed from two JSON Lines files,
 described in [input-format.md](input-format.md). The `json` command works like
 `mass-eval`: a `collect` phase that fills the caches and an `assess` phase that
 writes the results, both with checkpoint and resume.
+As in `bibtex`, the backends get the venue name, the venue type and the
+ISSNs of the entry's `issn` field; entries with the same venue name, venue
+type and ISSNs are assessed once. `doi` and `url` are not passed, since no
+backend reads them.
 
 ```bash
 # Warm up the caches, then write one JSONL file per bibliography file

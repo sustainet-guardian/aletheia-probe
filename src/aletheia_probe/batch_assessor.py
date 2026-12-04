@@ -262,7 +262,7 @@ class BibtexBatchAssessor:
         # Normalize the journal name for assessment
         query_input = input_normalizer.normalize(entry.journal_name)
         query_input.venue_type = entry.venue_type
-        BibtexBatchAssessor._add_entry_identifiers(query_input, entry)
+        BibtexBatchAssessor.add_entry_identifiers(query_input, entry)
         normalized_name = (
             query_input.normalized_venue.name if query_input.normalized_venue else None
         )
@@ -311,7 +311,7 @@ class BibtexBatchAssessor:
         return assessment
 
     @staticmethod
-    def _add_entry_identifiers(query_input: QueryInput, entry: BibtexEntry) -> None:
+    def add_entry_identifiers(query_input: QueryInput, entry: BibtexEntry) -> None:
         """Pass the identifiers of a BibTeX entry on to the backends.
 
         The venue name alone is what gets normalized; the entry's own ``url``,
