@@ -103,6 +103,7 @@ class AsyncDBWriter:
         (None) is received. Handles database errors gracefully and logs them.
         """
         self.detail_logger.debug("Database writer loop started")
+        wrote = False
         while True:
             try:
                 self.detail_logger.debug("Waiting for next item from write queue")
@@ -113,6 +114,8 @@ class AsyncDBWriter:
                     self.detail_logger.debug(
                         "Received shutdown signal, exiting writer loop"
                     )
+                    if wrote:
+                        self._update_planner_statistics()
                     break
 
                 source_name = write_data["source_name"]
@@ -132,6 +135,7 @@ class AsyncDBWriter:
                     source_name, list_type, journals
                 )
 
+                wrote = True
                 total_records = write_result["total_records"]
                 unique_journals = write_result["unique_journals"]
                 duplicates = write_result["duplicates"]
@@ -164,6 +168,20 @@ class AsyncDBWriter:
                 self.detail_logger.exception(
                     f"Detailed database write error for {source_name}"
                 )
+
+    def _update_planner_statistics(self) -> None:
+        """Run ANALYZE so that SQLite uses the name and key indexes.
+
+        Without statistics the planner answers a name lookup of one source by
+        reading all journals of that source (#1231).
+        """
+        try:
+            with get_configured_connection(DataSourceManager().db_path) as conn:
+                conn.execute("ANALYZE")
+            self.detail_logger.debug("Updated query planner statistics (ANALYZE)")
+        except sqlite3.Error as e:
+            self.status_logger.warning(f"Could not update query statistics: {e}")
+            self.detail_logger.exception("ANALYZE failed")
 
     def _setup_db_connection(self, conn: sqlite3.Connection) -> None:
         """Configure SQLite performance optimizations for batch operations.
