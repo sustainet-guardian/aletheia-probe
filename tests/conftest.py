@@ -31,6 +31,12 @@ def isolated_working_directory(tmp_path, monkeypatch):
     """
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("ALETHEIA_PROBE_HOME", str(tmp_path / ".aletheia-probe"))
+    # The global config manager computes its paths once; a manager created
+    # before this fixture (e.g. at import) would point to the user's
+    # directories. Each test gets a new one.
+    from aletheia_probe import config  # noqa: PLC0415
+
+    monkeypatch.setattr(config, "_config_manager_instance", None)
     return tmp_path
 
 
