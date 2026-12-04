@@ -19,12 +19,12 @@ from pybtex import errors as pybtex_errors  # type: ignore
 from pybtex.database import parse_string  # type: ignore
 from pybtex.scanner import PybtexError  # type: ignore
 
-from .bibtex_fields import entry_texts, field_values, string_macros
+from .bibtex_fields import entry_texts, entry_type, field_values, string_macros
 from .identity import identity_basis
 from .record import Entry, SourceRecord, sha256_of_bytes
 
 
-PARSER_VERSION = "0.2.0"
+PARSER_VERSION = "0.2.1"
 
 _FIELDS = (
     "journal",
@@ -224,6 +224,8 @@ def parse_bib_file(path: Path, *, allow_relaxed: bool = True) -> SourceRecord:
         built = _entry_from_bibtex(entry, key, path.name, sha)
         raw = raw_texts.get(key)
         if raw is not None:
+            # pybtex keeps text before a second "@" in the type; the raw text does not.
+            built.entry_type = entry_type(raw) or built.entry_type
             _mark_macro_origins(built, field_values(raw, macros))
         record.entries.append(built)
     return record

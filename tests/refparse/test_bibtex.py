@@ -133,3 +133,16 @@ def test_macro_value_is_marked_macro_and_undefined_is_null(tmp_path: Path) -> No
     assert entry.field_origin["journal"] == "macro"
     assert entry.fields["publisher"] is None
     assert entry.field_origin["publisher"] == "absent"
+
+
+def test_entry_type_ignores_text_before_the_at_sign(tmp_path: Path) -> None:
+    path = tmp_path / "glued.bib"
+    path.write_text(
+        "@ar@article{k1, title = {First}, year = {2021}}\n"
+        "@@ARTICLE{k2, title = {Second}, year = {2022}}\n",
+        encoding="utf-8",
+    )
+    record = parse_bib_file(path)
+    assert [entry.entry_type for entry in record.entries] == ["article", "article"]
+    assert record.entries[0].fields["title"] == "First"
+    assert record.entries[1].fields["title"] == "Second"

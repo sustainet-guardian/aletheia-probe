@@ -3,7 +3,12 @@
 
 from __future__ import annotations
 
-from aletheia_refparse.bibtex_fields import entry_texts, field_values, string_macros
+from aletheia_refparse.bibtex_fields import (
+    entry_texts,
+    entry_type,
+    field_values,
+    string_macros,
+)
 
 
 def test_escaped_quote_does_not_end_a_quoted_value() -> None:
@@ -54,3 +59,17 @@ def test_entry_texts_map_keys_and_first_wins() -> None:
     assert set(texts) == {"a", "b"}
     assert "One" in texts["a"]
     assert texts["b"].startswith("@book{b")
+
+
+def test_entry_type_is_word_after_last_at() -> None:
+    assert entry_type("@article{k, title = {T}}") == "article"
+    assert entry_type("@ARTICLE{k, title = {T}}") == "article"
+
+
+def test_text_before_second_at_is_not_part_of_the_type() -> None:
+    assert entry_type("@ar@article{k, title = {T}}") == "article"
+    assert entry_type("@@ARTICLE{k, title = {T}}") == "article"
+
+
+def test_entry_type_of_non_entry_text_is_none() -> None:
+    assert entry_type("no entry here") is None
