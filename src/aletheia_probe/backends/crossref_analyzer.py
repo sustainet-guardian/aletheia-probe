@@ -125,6 +125,47 @@ class _CrossrefHttpClient:
                         backend_name="crossref_analyzer",
                     )
 
+    @async_retry_with_backoff(
+        max_retries=3,
+        initial_delay=1.0,
+        max_delay=30.0,
+        exceptions=(RateLimitError, aiohttp.ClientError, asyncio.TimeoutError),
+    )
+    async def get_works_by_dois(self, dois: list[str]) -> list[dict[str, Any]]:
+        """Get the works with the given DOIs from the live Crossref API.
+
+        Args:
+            dois: Normalized DOIs without "," (the filter separator)
+
+        Returns:
+            The works Crossref knows, each with ``DOI``, ``ISSN`` and
+            ``container-title``
+        """
+        if not dois:
+            return []
+        url = f"{self._base_url}/works"
+        params = {
+            "filter": ",".join(f"doi:{doi}" for doi in dois),
+            "select": "DOI,ISSN,container-title",
+            "rows": str(len(dois)),
+        }
+        async with aiohttp.ClientSession(
+            headers=self._headers,
+            timeout=aiohttp.ClientTimeout(total=_API_TIMEOUT),
+            trust_env=True,
+        ) as session:
+            async with session.get(url, params=params) as response:
+                _check_rate_limit_response(response)
+                if response.status != 200:
+                    error_text = await response.text()
+                    raise BackendError(
+                        f"Crossref API returned status {response.status}. Response: {error_text[:200]}",
+                        backend_name="crossref_analyzer",
+                    )
+                data = await response.json()
+                items = data.get("message", {}).get("items", [])
+                return [dict(item) for item in items if isinstance(item, dict)]
+
 
 def _check_rate_limit_response(response: aiohttp.ClientResponse) -> None:
     """Raise RateLimitError if the response indicates rate limiting."""

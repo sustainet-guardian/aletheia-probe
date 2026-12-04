@@ -10,6 +10,7 @@ from pathlib import Path
 from .article_retraction_checker import ArticleRetractionChecker
 from .bibtex_parser import BibtexParser
 from .dispatcher import query_dispatcher
+from .doi_venues import DoiVenueResolver, apply_doi_venue, normalize_doi
 from .enums import AssessmentType
 from .logging_config import get_detail_logger, get_status_logger
 from .models import (
@@ -17,6 +18,7 @@ from .models import (
     AssessmentResult,
     BibtexAssessmentResult,
     BibtexEntry,
+    DoiVenue,
     QueryInput,
     VenueType,
 )
@@ -105,6 +107,9 @@ class BibtexBatchAssessor:
         retraction_checker = ArticleRetractionChecker()
         assessment_results: list[tuple[BibtexEntry, AssessmentResult]] = []
         venue_assessment_cache: dict[str, AssessmentResult] = {}
+        doi_venues = await DoiVenueResolver().resolve(
+            entry.doi for entry in bibtex_entries
+        )
 
         for i, entry in enumerate(bibtex_entries, 1):
             status_logger.info(
@@ -124,6 +129,7 @@ class BibtexBatchAssessor:
                     len(bibtex_entries),
                     detail_logger,
                     status_logger,
+                    doi_venues.get(normalize_doi(entry.doi) or ""),
                 )
                 assessment_results.append((entry, assessment))
                 BibtexBatchAssessor._update_counters(result, entry, assessment)
@@ -238,6 +244,7 @@ class BibtexBatchAssessor:
         total_entries: int,
         detail_logger: logging.Logger,
         status_logger: logging.Logger,
+        doi_venue: DoiVenue | None = None,
     ) -> AssessmentResult:
         """Process a single BibTeX entry including retraction check and assessment."""
         # Check for article retraction if DOI is available
@@ -263,6 +270,7 @@ class BibtexBatchAssessor:
         query_input = input_normalizer.normalize(entry.journal_name)
         query_input.venue_type = entry.venue_type
         BibtexBatchAssessor.add_entry_identifiers(query_input, entry)
+        apply_doi_venue(query_input, doi_venue)
         normalized_name = (
             query_input.normalized_venue.name if query_input.normalized_venue else None
         )

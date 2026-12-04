@@ -21,9 +21,16 @@ from typing import Any, Protocol
 from ..batch_assessor import BibtexBatchAssessor
 from ..bibtex_parser import BibtexParser
 from ..dispatcher import query_dispatcher
+from ..doi_venues import DoiVenueResolver, apply_doi_venue, normalize_doi
 from ..enums import AssessmentType
 from ..logging_config import get_detail_logger, get_status_logger
-from ..models import AssessmentResult, BackendStatus, BibtexEntry, QueryInput
+from ..models import (
+    AssessmentResult,
+    BackendStatus,
+    BibtexEntry,
+    DoiVenue,
+    QueryInput,
+)
 from ..normalizer import input_normalizer
 from .error_handling import handle_cli_exception
 
@@ -550,6 +557,7 @@ def _build_assess_record(
     file_path: Path,
     entry: Any,
     assessment: AssessmentResult,
+    doi_venue: DoiVenue | None = None,
 ) -> dict[str, Any]:
     """Build output record for one entry assessment."""
     backend_results = assessment.backend_results
@@ -602,6 +610,12 @@ def _build_assess_record(
         "predatory_list_hits": predatory_list_hits,
         "backend_results": [result.model_dump() for result in backend_results],
         "reasoning": assessment.reasoning,
+        "doi_venue": (
+            doi_venue.model_dump(include={"venue_name", "issns", "source"})
+            if doi_venue
+            else None
+        ),
+        "doi_venue_conflict": assessment.doi_venue_conflict,
     }
 
 
@@ -625,20 +639,38 @@ def _advance_file_progress(
     progress["completed_entry_indices"] = sorted(completed_indices)
 
 
-def _entry_query_input(entry: BibtexEntry) -> QueryInput:
+def _entry_query_input(
+    entry: BibtexEntry, doi_venue: DoiVenue | None = None
+) -> QueryInput:
     """Query for one entry: its venue name, venue type and ISSNs.
 
     The ISSNs are passed as in the ``bibtex`` command
-    (``BibtexBatchAssessor.add_entry_identifiers``). ``doi`` and ``url`` are
-    not passed: no backend reads them, and they would make every entry its
-    own dedupe key.
+    (``BibtexBatchAssessor.add_entry_identifiers``), followed by those of
+    the venue of the entry's DOI (``apply_doi_venue``). ``doi`` and ``url``
+    themselves are not passed: no backend reads them, and they would make
+    every entry its own dedupe key.
     """
     query_input = input_normalizer.normalize(entry.journal_name)
     query_input.venue_type = entry.venue_type
     BibtexBatchAssessor.add_entry_identifiers(query_input, entry)
     query_input.doi = None
     query_input.url = None
+    apply_doi_venue(query_input, doi_venue)
     return query_input
+
+
+_doi_venue_resolver: DoiVenueResolver | None = None
+
+
+async def _resolve_doi_venues(entries: list[BibtexEntry]) -> dict[str, DoiVenue]:
+    """Venues of the DOIs of the entries that will be assessed."""
+    global _doi_venue_resolver
+    dois = [entry.doi for entry in entries if entry.state == "assessed" and entry.doi]
+    if not dois:
+        return {}
+    if _doi_venue_resolver is None:
+        _doi_venue_resolver = DoiVenueResolver()
+    return await _doi_venue_resolver.resolve(dois)
 
 
 def _query_issns(query_input: QueryInput) -> tuple[str, ...]:
@@ -1006,6 +1038,9 @@ async def _process_single_file(
         await _log_file_completion("already_complete_sparse")
         return
 
+    # One batch lookup for the file; the dedupe keys include the DOI's ISSNs.
+    doi_venues = await _resolve_doi_venues([entries[i] for i in pending_indices])
+
     workers = max(1, min(max_concurrency, len(pending_indices)))
     index_queue: asyncio.Queue[int] = asyncio.Queue()
     for index in pending_indices:
@@ -1090,7 +1125,8 @@ async def _process_single_file(
                     await _checkpoint_state_async(state)
             return
 
-        entry_query_input = _entry_query_input(entry)
+        doi_venue = doi_venues.get(normalize_doi(entry.doi) or "")
+        entry_query_input = _entry_query_input(entry, doi_venue)
         entry_issns = _query_issns(entry_query_input)
         if mode == "collect":
             collect_cache_key = _build_collect_cache_key_raw(
@@ -1217,7 +1253,8 @@ async def _process_single_file(
             if output_file is None:
                 raise ValueError("Output file is not configured in assess mode")
             record = _record_with_extras(
-                _build_assess_record(file_path, entry, assessment), entry_index
+                _build_assess_record(file_path, entry, assessment, doi_venue),
+                entry_index,
             )
             record_id = str(record["record_id"])
 
