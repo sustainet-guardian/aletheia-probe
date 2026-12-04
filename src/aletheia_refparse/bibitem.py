@@ -29,17 +29,19 @@ from .identity import identity_basis
 from .record import Entry, SourceRecord, sha256_of_bytes
 
 
-PARSER_VERSION = "0.4.4"
+PARSER_VERSION = "0.4.5"
 
 # The environment is thebibliography, or mcitethebibliography (achemso, mciteplus),
-# which has the same \bibitem entries.
+# which has the same \bibitem entries. The starred form (thebibliography*) is read the same way.
 _ENV_RE = re.compile(
-    r"\\begin\{(m?citethebibliography|thebibliography)\}.*?\\end\{\1\}", re.S
+    r"\\begin\{(m?citethebibliography\*?|thebibliography\*?)\}.*?\\end\{\1\}", re.S
 )
 _BEGIN_ENV_RE = re.compile(
-    r"\\begin\{m?citethebibliography\}|\\begin\{thebibliography\}"
+    r"\\begin\{m?citethebibliography\*?\}|\\begin\{thebibliography\*?\}"
 )
-_END_ENV_RE = re.compile(r"\\end\{m?citethebibliography\}|\\end\{thebibliography\}")
+_END_ENV_RE = re.compile(
+    r"\\end\{m?citethebibliography\*?\}|\\end\{thebibliography\*?\}"
+)
 _ITEM_RE = re.compile(r"\\bibitem\s*(?:\[[^\]]*\]\s*)?\{([^}]+)\}")
 _DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"<>{}]+")
 # New-style identifiers, also as a macro argument: "\mn@eprint {arXiv} {1509.08473}".
