@@ -287,6 +287,11 @@ def register_assessment_commands(
         is_flag=True,
         help="Do not assess by venue name entries without DOI and ISSN",
     )
+    @click.option(
+        "--cited-only",
+        is_flag=True,
+        help="Do not assess entries that are not cited (state not_cited)",
+    )
     def json_eval(
         input_dir: str,
         mode: str,
@@ -299,6 +304,7 @@ def register_assessment_commands(
         cache_ttl_hours: int,
         max_parallel_files: int,
         require_identifier: bool,
+        cited_only: bool,
     ) -> None:
         """Evaluate normalized bibliography records (submissions.jsonl, entries.jsonl).
 
@@ -318,6 +324,7 @@ def register_assessment_commands(
                 cache_ttl_hours=cache_ttl_hours,
                 max_parallel_files=max_parallel_files,
                 require_identifier=require_identifier,
+                cited_only=cited_only,
             )
         )
 

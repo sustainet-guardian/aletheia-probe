@@ -312,3 +312,19 @@ def test_duplicate_line_is_not_classified(tmp_path: Path) -> None:
     assert "refs.bib" in (entries[0].state_reason or "")
     assert extras[0]["duplicate_of"] == "refs.bib"
     assert extras[0]["cite_count"] == 1
+
+
+def test_uncited_line_is_not_classified_with_cited_only(tmp_path: Path) -> None:
+    records = [
+        make_entry(key="k1", journal="J", cited=True),
+        make_entry(key="k2", journal="J", cited=False),
+    ]
+    path = write_jsonl(tmp_path / "entries.jsonl", records)
+    unit = EntryUnit("2601.00001", "refs.bib", 0, 2)
+
+    entries, extras = load_unit(path, unit, cited_only=True)
+    assert [e.state for e in entries] == ["assessed", "not_cited"]
+    assert extras[1]["cited"] is False
+
+    entries, _extras = load_unit(path, unit)
+    assert [e.state for e in entries] == ["assessed", "assessed"]

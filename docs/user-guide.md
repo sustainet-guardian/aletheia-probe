@@ -233,7 +233,9 @@ classified like BibTeX entries. Entries from `\bibitem` text and
 `thebibliography` have none: they are read as journal articles when their
 journal comes from markup or a journal macro, and get state
 `unsupported_type` otherwise. A line with `duplicate_of` set is not assessed
-and gets state `duplicate`. The tool checks `schema_version` and stops
+and gets state `duplicate`. With `--cited-only` a line that is not cited
+(`cited` false) is not assessed either and gets state `not_cited`; its record
+is still written. The tool checks `schema_version` and stops
 on a version it does not know, before it processes any entry. Each output
 record has the fields of a `mass-eval` record and also `arxiv_id`,
 `source_file`, `cited`, `only_nocite`, `cite_count` and `duplicate_of` of its
