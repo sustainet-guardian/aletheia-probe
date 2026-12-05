@@ -18,7 +18,7 @@ from .bibtex_parser import BibtexParser
 from .models import BibtexEntry
 
 
-SUPPORTED_SCHEMA_VERSIONS: frozenset[str] = frozenset({"4"})
+SUPPORTED_SCHEMA_VERSIONS: frozenset[str] = frozenset({"5"})
 ENTRIES_FILE_NAME = "entries.jsonl"
 SUBMISSIONS_FILE_NAME = "submissions.jsonl"
 
@@ -198,6 +198,16 @@ def entry_from_record(
 ) -> BibtexEntry:
     """Classify one ``entries.jsonl`` line like the BibTeX entry it describes."""
     key = str(record.get("key", ""))
+    duplicate_of = record.get("duplicate_of")
+    if duplicate_of:
+        # The same reference read from another file of the submission (for
+        # example the .bbl next to the .bib); only that entry is assessed.
+        return BibtexEntry(
+            key=key,
+            entry_type="",
+            state="duplicate",
+            state_reason=f"Same key as the entry in {duplicate_of}",
+        )
     fields = record.get("fields")
     if not isinstance(fields, dict):
         return BibtexEntry(
@@ -249,8 +259,8 @@ def inferred_entry_type(record: dict[str, Any]) -> str | None:
 def record_extras(record: dict[str, Any], entry: BibtexEntry) -> dict[str, Any]:
     """Fields of a line that are added to its output record.
 
-    ``arxiv_id``, ``source_file``, ``cited`` and ``only_nocite`` are copied
-    unchanged. ``entry_type_inferred`` is true if the line has no entry type
+    ``arxiv_id``, ``source_file``, ``cited``, ``only_nocite``, ``cite_count``
+    and ``duplicate_of`` are copied unchanged. ``entry_type_inferred`` is true if the line has no entry type
     and was read as a journal article. ``venue_origin`` is the
     ``field_origin`` of the field the venue name was taken from (null if
     there is no venue name).
@@ -264,6 +274,8 @@ def record_extras(record: dict[str, Any], entry: BibtexEntry) -> dict[str, Any]:
         "source_file": record.get("source_file"),
         "cited": record.get("cited"),
         "only_nocite": record.get("only_nocite"),
+        "cite_count": record.get("cite_count"),
+        "duplicate_of": record.get("duplicate_of"),
         "entry_type_inferred": inferred_entry_type(record) is not None,
         "venue_origin": venue_origin,
     }

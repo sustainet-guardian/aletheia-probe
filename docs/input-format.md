@@ -1,4 +1,4 @@
-# Input format: normalized bibliography records (schema version 4)
+# Input format: normalized bibliography records (schema version 5)
 
 This document describes the JSON Lines input that aletheia-probe reads for
 bibliography entries that were extracted outside the tool. The tool reads
@@ -17,14 +17,15 @@ Two files, both JSON Lines (one JSON object per line, UTF-8):
   their submission by `arxiv_id`.
 
 A key that occurs in several bibliography files of one submission appears
-once per file. Merging is not part of the format.
+once per file. Exactly one of these lines counts; the others name it in
+`duplicate_of` (see `entries.jsonl`).
 
 The `json` command reads a directory that contains both files:
 `aletheia-probe json --mode assess --output-dir OUT DIR` (see the user guide).
 
 ## Versioning
 
-Every line has a `schema_version` field. The current value is `"4"`.
+Every line has a `schema_version` field. The current value is `"5"`.
 
 - A reader must check `schema_version` and reject a value it does not know.
 - A change that adds, renames or removes a field needs a new
@@ -43,7 +44,7 @@ Every line has a `schema_version` field. The current value is `"4"`.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | string | `"4"` |
+| `schema_version` | string | `"5"` |
 | `arxiv_id` | string | Identifier of the submission, e.g. `2601.23279`. For a PDF-only member the identifier has no `.pdf` suffix. |
 | `source_archive` | string | Name of the tar archive that contains the submission |
 | `source_member` | string | Name of the member file of the submission, e.g. `2601.23279.gz`, or `2601.00001.pdf` for a PDF-only member (the archive member is not gzipped) |
@@ -57,6 +58,7 @@ Every line has a `schema_version` field. The current value is `"4"`.
 | `counts` | object or null | Counts as defined in the study's counting rules; `null` where not measured |
 | `file_sha256` | object | SHA-256 of each source file, keyed by file name |
 | `files` | list of objects | One object per bibliography file: `file`, `kind` (`bib`, `bbl_biblatex`, `bbl_amsrefs`, `bbl_bibitem` or `tex_bibitem`), `entries` (count), `error` (string or `null`) |
+| `skipped_bbl_bibtex` | list of strings | `.bbl` files that contain BibTeX source (text starts with `@`) and were not read because the submission has a `.bib` file; such a file is a copy. Empty list if there is none, also for members without TeX sources. |
 | `tex_files_used` | list of strings | TeX files reached from the main file by `\input`, `\include` or `\subfile`. All TeX files if there is no main file. |
 | `extractor_version`, `parser_version` | string | Versions of the extractor and the parser |
 | `member_class` | string | `tex`, `pdf_only`, `unreadable` or `no_sources` |
@@ -66,17 +68,26 @@ Every line has a `schema_version` field. The current value is `"4"`.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | string | `"4"` |
+| `schema_version` | string | `"5"` |
 | `arxiv_id` | string | Identifier of the submission (links to `submissions.jsonl`) |
 | `source_file` | string | Name of the bibliography file, e.g. `refs.bib` or `main.bbl` |
 | `key` | string | Citation key |
 | `cited` | boolean | `true` if a citation command names the key |
 | `only_nocite` | boolean | `true` if the key is named only by `\nocite` |
+| `cite_count` | integer | Number of citation commands that name the key (a key named twice in one command counts once; `\nocite` does not count). `0` if the key is not cited. |
+| `duplicate_of` | string or null | `null` for the line of the key that counts. For every other line with the same `arxiv_id` and `key`: the `source_file` of the line that counts (its own file if the key occurs twice in it). |
 | `entry_type` | string or null | Entry type in lower case, e.g. `article`. Set for `.bib` entries and for biblatex `.bbl` entries (from `\entry`). `null` for `\bibitem` text and for `thebibliography`. |
 | `fields` | object | Field values (see below) |
 | `field_origin` | object | Origin of each field: `structured`, `markup`, `macro`, `heuristic`, `pattern` or `absent` |
 | `identity_basis` | string | `doi`, `issn`, `arxiv`, `name_only` or `none` |
 | `raw_text` | string or null | Raw text of the entry, unchanged |
+
+Which line counts when a key has several lines in one submission: the first
+in this order. A `.bib` file comes before every other file, because its fields
+are structured; then `bbl_biblatex`, `bbl_amsrefs`, `bbl_bibitem`,
+`tex_bibitem`. Among `.bib` files the order of `\bibliography{...}` in the main
+file decides (as in BibTeX, which uses the first definition), then the file
+name. Within one file the first line counts. Keys are compared exactly.
 
 ### `fields`
 

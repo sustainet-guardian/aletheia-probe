@@ -51,12 +51,14 @@ def make_entry(
     """Build one entries.jsonl record with all fields (null if not given)."""
     fields = {name: values.get(name) for name in FIELD_NAMES}
     return {
-        "schema_version": "4",
+        "schema_version": "5",
         "arxiv_id": arxiv_id,
         "source_file": source_file,
         "key": key,
         "cited": cited,
         "only_nocite": False,
+        "cite_count": 1 if cited else 0,
+        "duplicate_of": None,
         "entry_type": entry_type,
         "fields": fields,
         "field_origin": {
@@ -69,7 +71,7 @@ def make_entry(
 
 
 def make_submission(arxiv_id: str) -> dict[str, Any]:
-    return {"schema_version": "4", "arxiv_id": arxiv_id}
+    return {"schema_version": "5", "arxiv_id": arxiv_id}
 
 
 def write_jsonl(path: Path, records: list[dict[str, Any]]) -> Path:
@@ -88,9 +90,9 @@ class TestSchemaVersion:
             read_submission_ids(path)
 
     def test_previous_version_is_rejected(self, tmp_path: Path) -> None:
-        record = make_submission("2601.00001") | {"schema_version": "3"}
+        record = make_submission("2601.00001") | {"schema_version": "4"}
         path = write_jsonl(tmp_path / "submissions.jsonl", [record])
-        with pytest.raises(NormalizedInputError, match="supported: 4"):
+        with pytest.raises(NormalizedInputError, match="supported: 5"):
             read_submission_ids(path)
 
     def test_missing_version_in_entries_is_rejected(self, tmp_path: Path) -> None:
@@ -269,6 +271,8 @@ def test_load_unit_returns_entries_and_extras(tmp_path: Path) -> None:
             "source_file": "refs.bib",
             "cited": True,
             "only_nocite": False,
+            "cite_count": 1,
+            "duplicate_of": None,
             "entry_type_inferred": False,
             "venue_origin": "structured",
         },
@@ -277,6 +281,8 @@ def test_load_unit_returns_entries_and_extras(tmp_path: Path) -> None:
             "source_file": "refs.bib",
             "cited": False,
             "only_nocite": False,
+            "cite_count": 0,
+            "duplicate_of": None,
             "entry_type_inferred": False,
             "venue_origin": None,
         },
@@ -293,3 +299,16 @@ def test_extras_of_inferred_article_give_venue_origin(tmp_path: Path) -> None:
     assert entries[0].state == "assessed"
     assert extras[0]["entry_type_inferred"] is True
     assert extras[0]["venue_origin"] == "macro"
+
+
+def test_duplicate_line_is_not_classified(tmp_path: Path) -> None:
+    record = make_entry(source_file="main.bbl", entry_type=None, journal="ApJ")
+    record["duplicate_of"] = "refs.bib"
+    path = write_jsonl(tmp_path / "entries.jsonl", [record])
+
+    entries, extras = load_unit(path, EntryUnit("2601.00001", "main.bbl", 0, 1))
+
+    assert entries[0].state == "duplicate"
+    assert "refs.bib" in (entries[0].state_reason or "")
+    assert extras[0]["duplicate_of"] == "refs.bib"
+    assert extras[0]["cite_count"] == 1

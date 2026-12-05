@@ -232,10 +232,12 @@ for BibTeX. Entries from biblatex `.bbl` files have an entry type and are
 classified like BibTeX entries. Entries from `\bibitem` text and
 `thebibliography` have none: they are read as journal articles when their
 journal comes from markup or a journal macro, and get state
-`unsupported_type` otherwise. The tool checks `schema_version` and stops
+`unsupported_type` otherwise. A line with `duplicate_of` set is not assessed
+and gets state `duplicate`. The tool checks `schema_version` and stops
 on a version it does not know, before it processes any entry. Each output
 record has the fields of a `mass-eval` record and also `arxiv_id`,
-`source_file`, `cited` and `only_nocite` of its entry, `entry_type_inferred`
+`source_file`, `cited`, `only_nocite`, `cite_count` and `duplicate_of` of its
+entry, `entry_type_inferred`
 (true for such a `\bibitem` entry read as an article) and `venue_origin`
 (the `field_origin` of the field the venue name came from, see
 [input format](input-format.md)).
