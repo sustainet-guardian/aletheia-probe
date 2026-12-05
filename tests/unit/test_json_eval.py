@@ -134,7 +134,7 @@ async def test_unknown_schema_version_stops_the_run(tmp_path: Path) -> None:
     _write_input(input_dir)
     write_jsonl(
         input_dir / "submissions.jsonl",
-        [make_submission("2601.00001") | {"schema_version": "5"}],
+        [make_submission("2601.00001") | {"schema_version": "4"}],
     )
 
     with pytest.raises(SystemExit) as exit_info:
@@ -170,3 +170,50 @@ def test_output_file_name_has_no_path_separator(
 ) -> None:
     unit = EntryUnit("2601.00001", source_file, 0, 1)
     assert json_eval.output_file_name(unit) == expected
+
+
+@pytest.mark.asyncio
+async def test_duplicate_line_is_written_but_not_assessed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    input_dir = tmp_path / "in"
+    output_dir = tmp_path / "out"
+    input_dir.mkdir()
+    write_jsonl(input_dir / "submissions.jsonl", [make_submission("2601.00001")])
+    copy = make_entry(
+        "2601.00001", "main.bbl", "a", entry_type=None, journal="Journal B"
+    )
+    copy["duplicate_of"] = "refs.bib"
+    write_jsonl(
+        input_dir / "entries.jsonl",
+        [copy, make_entry("2601.00001", "refs.bib", "a", journal="Journal A")],
+    )
+    assessed: list[str] = []
+
+    async def _fake_assess(*_args, **kwargs) -> AssessmentResult:
+        assessed.append(str(kwargs["venue_name"]))
+        return _fake_assessment()
+
+    monkeypatch.setattr(mass_eval, "_assess_with_retry", _fake_assess)
+
+    with pytest.raises(SystemExit) as exit_info:
+        await json_eval._async_json_eval_main(
+            input_path=str(input_dir),
+            mode="assess",
+            output_dir=str(output_dir),
+            state_file=str(tmp_path / "state.json"),
+            resume=False,
+            retry_forever=False,
+        )
+    assert exit_info.value.code == 0
+
+    records = {
+        json.loads(line)["source_file"]: json.loads(line)
+        for path in output_dir.glob("*.jsonl")
+        for line in path.read_text(encoding="utf-8").splitlines()
+    }
+    assert records["main.bbl"]["state"] == "duplicate"
+    assert records["main.bbl"]["duplicate_of"] == "refs.bib"
+    assert records["refs.bib"]["state"] == "assessed"
+    assert records["refs.bib"]["cite_count"] == 1
+    assert assessed == ["Journal A"]
