@@ -194,9 +194,13 @@ def _build_pybtex_entry(entry_type: str, fields: dict[str, Any]) -> Entry:
 
 
 def entry_from_record(
-    record: dict[str, Any], require_identifier: bool = False
+    record: dict[str, Any], require_identifier: bool = False, cited_only: bool = False
 ) -> BibtexEntry:
-    """Classify one ``entries.jsonl`` line like the BibTeX entry it describes."""
+    """Classify one ``entries.jsonl`` line like the BibTeX entry it describes.
+
+    With ``cited_only`` a line that is not cited gets state ``not_cited`` and
+    is not assessed.
+    """
     key = str(record.get("key", ""))
     duplicate_of = record.get("duplicate_of")
     if duplicate_of:
@@ -207,6 +211,13 @@ def entry_from_record(
             entry_type="",
             state="duplicate",
             state_reason=f"Same key as the entry in {duplicate_of}",
+        )
+    if cited_only and record.get("cited") is not True:
+        return BibtexEntry(
+            key=key,
+            entry_type="",
+            state="not_cited",
+            state_reason="Entry is not cited (--cited-only)",
         )
     fields = record.get("fields")
     if not isinstance(fields, dict):
@@ -282,14 +293,17 @@ def record_extras(record: dict[str, Any], entry: BibtexEntry) -> dict[str, Any]:
 
 
 def load_unit(
-    entries_path: Path, unit: EntryUnit, require_identifier: bool = False
+    entries_path: Path,
+    unit: EntryUnit,
+    require_identifier: bool = False,
+    cited_only: bool = False,
 ) -> tuple[list[BibtexEntry], list[dict[str, Any]]]:
     """Read and classify one unit; return entries and their output extras.
 
     Module-level so that it can run in a ``ProcessPoolExecutor``.
     """
     records = read_unit_records(entries_path, unit)
-    entries = [entry_from_record(r, require_identifier) for r in records]
+    entries = [entry_from_record(r, require_identifier, cited_only) for r in records]
     return entries, [
         record_extras(record, entry)
         for record, entry in zip(records, entries, strict=True)

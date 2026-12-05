@@ -80,6 +80,7 @@ class AsyncJsonEvalMain(Protocol):
         cache_ttl_hours: int = ...,
         max_parallel_files: int = ...,
         require_identifier: bool = ...,
+        cited_only: bool = ...,
     ) -> Coroutine[Any, Any, None]: ...
 
 

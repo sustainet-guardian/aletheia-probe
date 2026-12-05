@@ -47,7 +47,9 @@ class _JsonEntriesSource:
 
     name = "json"
 
-    def __init__(self, input_root: Path, require_identifier: bool) -> None:
+    def __init__(
+        self, input_root: Path, require_identifier: bool, cited_only: bool
+    ) -> None:
         if not input_root.is_dir():
             raise NormalizedInputError(
                 f"Input path must be a directory with {SUBMISSIONS_FILE_NAME} "
@@ -59,6 +61,7 @@ class _JsonEntriesSource:
             if not path.is_file():
                 raise NormalizedInputError(f"Input file not found: {path}")
         self.require_identifier = require_identifier
+        self.cited_only = cited_only
         self._units: dict[str, EntryUnit] = {}
 
     def unit_keys(self) -> list[str]:
@@ -84,7 +87,12 @@ class _JsonEntriesSource:
         unit = self._units[unit_key]
         loop = asyncio.get_running_loop()
         entries, extras = await loop.run_in_executor(
-            executor, load_unit, self.entries_path, unit, self.require_identifier
+            executor,
+            load_unit,
+            self.entries_path,
+            unit,
+            self.require_identifier,
+            self.cited_only,
         )
         await _process_single_file(
             file_path=Path(unit_key),
@@ -111,6 +119,7 @@ async def _async_json_eval_main(
     cache_ttl_hours: int = MASS_EVAL_DEFAULT_CACHE_TTL_HOURS,
     max_parallel_files: int = DEFAULT_MAX_PARALLEL_FILES,
     require_identifier: bool = False,
+    cited_only: bool = False,
 ) -> None:
     """Run the two-phase evaluation on normalized JSON Lines input.
 
@@ -118,12 +127,16 @@ async def _async_json_eval_main(
         input_path: Directory with submissions.jsonl and entries.jsonl
         require_identifier: Whether entries without DOI and ISSN are excluded from
             assessment by venue name (state no_identifier)
+        cited_only: Whether entries that are not cited are left out of the
+            assessment (state not_cited)
 
     The other arguments are those of ``run_mass_eval``.
     """
     await run_mass_eval(
         input_path=input_path,
-        make_source=lambda root: _JsonEntriesSource(root, require_identifier),
+        make_source=lambda root: _JsonEntriesSource(
+            root, require_identifier, cited_only
+        ),
         mode=mode,
         output_dir=output_dir,
         state_file=state_file,

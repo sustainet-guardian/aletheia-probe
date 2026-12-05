@@ -154,7 +154,9 @@ async def test_unknown_schema_version_stops_the_run(tmp_path: Path) -> None:
 def test_source_requires_both_files(tmp_path: Path) -> None:
     (tmp_path / "entries.jsonl").write_text("", encoding="utf-8")
     with pytest.raises(NormalizedInputError, match="submissions.jsonl"):
-        json_eval._JsonEntriesSource(tmp_path, require_identifier=False)
+        json_eval._JsonEntriesSource(
+            tmp_path, require_identifier=False, cited_only=False
+        )
 
 
 @pytest.mark.parametrize(
@@ -216,4 +218,49 @@ async def test_duplicate_line_is_written_but_not_assessed(
     assert records["main.bbl"]["duplicate_of"] == "refs.bib"
     assert records["refs.bib"]["state"] == "assessed"
     assert records["refs.bib"]["cite_count"] == 1
+    assert assessed == ["Journal A"]
+
+
+@pytest.mark.asyncio
+async def test_cited_only_writes_but_does_not_assess_uncited_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    input_dir = tmp_path / "in"
+    output_dir = tmp_path / "out"
+    input_dir.mkdir()
+    write_jsonl(input_dir / "submissions.jsonl", [make_submission("2601.00001")])
+    write_jsonl(
+        input_dir / "entries.jsonl",
+        [
+            make_entry("2601.00001", "refs.bib", "a", journal="Journal A"),
+            make_entry("2601.00001", "refs.bib", "b", journal="Journal B", cited=False),
+        ],
+    )
+    assessed: list[str] = []
+
+    async def _fake_assess(*_args, **kwargs) -> AssessmentResult:
+        assessed.append(str(kwargs["venue_name"]))
+        return _fake_assessment()
+
+    monkeypatch.setattr(mass_eval, "_assess_with_retry", _fake_assess)
+
+    with pytest.raises(SystemExit) as exit_info:
+        await json_eval._async_json_eval_main(
+            input_path=str(input_dir),
+            mode="assess",
+            output_dir=str(output_dir),
+            state_file=str(tmp_path / "state.json"),
+            resume=False,
+            retry_forever=False,
+            cited_only=True,
+        )
+    assert exit_info.value.code == 0
+
+    records = {
+        json.loads(line)["entry_key"]: json.loads(line)
+        for path in output_dir.glob("*.jsonl")
+        for line in path.read_text(encoding="utf-8").splitlines()
+    }
+    assert records["a"]["state"] == "assessed"
+    assert records["b"]["state"] == "not_cited"
     assert assessed == ["Journal A"]
