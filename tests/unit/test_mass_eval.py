@@ -348,3 +348,93 @@ def test_doi_venue_issns_are_part_of_query_and_record(tmp_path: Path) -> None:
         "source": "openalex",
     }
     assert record["doi_venue_conflict"] is True
+
+
+class _CapturingLogger:
+    def __init__(self) -> None:
+        self.infos: list[str] = []
+
+    def info(self, message: str) -> None:
+        self.infos.append(message)
+
+    def warning(self, message: str) -> None:
+        pass
+
+    def debug(self, message: str) -> None:
+        pass
+
+
+@pytest.mark.asyncio
+async def test_file_completed_line_counts_only_its_own_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Files processed in parallel do not add to each other's log counts."""
+    import asyncio
+
+    sizes = {"a.bib": 2, "b.bib": 3}
+    for name in sizes:
+        (tmp_path / name).write_text("@article{a,title={x}}\n", encoding="utf-8")
+
+    def _fake_parse(
+        path: Path, relax_parsing: bool = False, require_identifier: bool = False
+    ) -> list[BibtexEntry]:
+        return [
+            BibtexEntry(
+                key=f"k{i}",
+                journal_name=f"Journal {path.name} {i}",
+                entry_type="article",
+                venue_type=VenueType.JOURNAL,
+            )
+            for i in range(sizes[path.name])
+        ]
+
+    monkeypatch.setattr(mass_eval.BibtexParser, "parse_bibtex_file_all", _fake_parse)
+
+    async def _fake_assess(*_args, **_kwargs) -> AssessmentResult:
+        await asyncio.sleep(0)
+        return AssessmentResult(
+            input_query="q",
+            assessment=AssessmentType.LEGITIMATE,
+            confidence=0.9,
+            overall_score=0.9,
+            backend_results=[],
+            metadata=None,
+            reasoning=[],
+            processing_time=0.01,
+        )
+
+    monkeypatch.setattr(mass_eval, "_assess_with_retry", _fake_assess)
+
+    output_dir = tmp_path / "out"
+    output_dir.mkdir()
+    state = mass_eval.MassEvalState(
+        state_path=tmp_path / "state.json", mode="assess", input_path=tmp_path
+    )
+    status_logger = _CapturingLogger()
+
+    await asyncio.gather(
+        *(
+            mass_eval._process_single_file(
+                file_path=tmp_path / name,
+                input_root=tmp_path,
+                mode="assess",
+                retry_forever=False,
+                relax_bibtex=False,
+                output_dir=output_dir,
+                max_concurrency=1,
+                state=state,
+                detail_logger=_CapturingLogger(),
+                status_logger=status_logger,
+                files_lock=asyncio.Lock(),
+            )
+            for name in sizes
+        )
+    )
+
+    completed = [m for m in status_logger.infos if m.startswith("File completed")]
+    assert len(completed) == 2
+    for name, size in sizes.items():
+        (line,) = [m for m in completed if f"{name}," in m]
+        assert f"entries_processed={size}," in line
+        assert f"records_written={size}," in line
+    assert state.processed_entries == 5
