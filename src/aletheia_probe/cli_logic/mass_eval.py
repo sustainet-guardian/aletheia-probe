@@ -485,10 +485,11 @@ def _parse_bibtex_for_executor(
 def _build_minimal_record(
     file_path: Path,
     entry: Any,
+    entry_index: int,
 ) -> dict[str, Any]:
     """Build minimal output record for a non-assessed entry (preprint, no_venue, etc.)."""
     return {
-        "record_id": _record_id_for_entry(file_path, entry),
+        "record_id": _record_id_for_entry(file_path, entry, entry_index),
         "timestamp": _utc_now(),
         "file_path": str(file_path),
         "entry_key": entry.key,
@@ -556,6 +557,7 @@ def _enrich_issn_from_backends(
 def _build_assess_record(
     file_path: Path,
     entry: Any,
+    entry_index: int,
     assessment: AssessmentResult,
     doi_venue: DoiVenue | None = None,
 ) -> dict[str, Any]:
@@ -589,7 +591,7 @@ def _build_assess_record(
     ]
 
     return {
-        "record_id": _record_id_for_entry(file_path, entry),
+        "record_id": _record_id_for_entry(file_path, entry, entry_index),
         "timestamp": _utc_now(),
         "file_path": str(file_path),
         "entry_key": entry.key,
@@ -619,9 +621,13 @@ def _build_assess_record(
     }
 
 
-def _record_id_for_entry(file_path: Path, entry: Any) -> str:
-    """Build deterministic record identifier for JSONL idempotency."""
-    return f"{file_path}::{entry.key}::{entry.journal_name}"
+def _record_id_for_entry(file_path: Path, entry: Any, entry_index: int) -> str:
+    """Build the record identifier used to skip written records on resume.
+
+    One identifier per entry of the file: the position of the entry in the
+    file makes it unique, also when a key occurs twice with the same venue.
+    """
+    return f"{file_path}::{entry_index}::{entry.key}"
 
 
 def _advance_file_progress(
@@ -1060,7 +1066,7 @@ async def _process_single_file(
             return
         entry = entries[entry_index]
         record = _record_with_extras(
-            _build_minimal_record(file_path, entry), entry_index
+            _build_minimal_record(file_path, entry, entry_index), entry_index
         )
         record["state"] = "error"
         record["state_reason"] = str(e)
@@ -1093,7 +1099,7 @@ async def _process_single_file(
                 if output_file is None:
                     raise ValueError("Output file is not configured in assess mode")
                 record = _record_with_extras(
-                    _build_minimal_record(file_path, entry), entry_index
+                    _build_minimal_record(file_path, entry, entry_index), entry_index
                 )
                 record_id = str(record["record_id"])
                 async with state_lock:
@@ -1253,7 +1259,9 @@ async def _process_single_file(
             if output_file is None:
                 raise ValueError("Output file is not configured in assess mode")
             record = _record_with_extras(
-                _build_assess_record(file_path, entry, assessment, doi_venue),
+                _build_assess_record(
+                    file_path, entry, entry_index, assessment, doi_venue
+                ),
                 entry_index,
             )
             record_id = str(record["record_id"])

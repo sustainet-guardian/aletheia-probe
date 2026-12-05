@@ -63,7 +63,7 @@ async def test_process_single_file_respects_sparse_resume_state(
         lambda _path, relax_parsing=False, require_identifier=False: entries,
     )
 
-    existing_record_id = mass_eval._record_id_for_entry(bib_file, entries[2])
+    existing_record_id = mass_eval._record_id_for_entry(bib_file, entries[2], 2)
     output_file.write_text(
         f'{{"record_id":"{existing_record_id}"}}\n', encoding="utf-8"
     )
@@ -327,6 +327,7 @@ def test_doi_venue_issns_are_part_of_query_and_record(tmp_path: Path) -> None:
     record = mass_eval._build_assess_record(
         tmp_path / "a.bib",
         entry,
+        0,
         AssessmentResult(
             input_query="Nature",
             assessment=AssessmentType.UNKNOWN,
