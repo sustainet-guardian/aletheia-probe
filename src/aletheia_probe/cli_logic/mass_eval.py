@@ -896,9 +896,9 @@ async def _process_single_file(
     case ``output_name`` is the name of the output file. ``entry_extras``
     holds, per entry, fields that are added to its output record.
     """
-    processed_before = state.processed_entries
-    written_before = state.written_records
-    collect_hits_before = state.collect_cache_hits
+    # Counts of this file only; the state counters are shared by all files
+    # processed in parallel.
+    file_counts = {"processed": 0, "written": 0, "collect_hits": 0}
 
     loop = asyncio.get_running_loop()
 
@@ -942,14 +942,12 @@ async def _process_single_file(
 
     async def _log_file_completion(summary_status: str) -> None:
         """Emit one status-log line with file and cache statistics."""
-        file_processed_entries = state.processed_entries - processed_before
-        file_written_records = state.written_records - written_before
-        file_collect_hits = state.collect_cache_hits - collect_hits_before
         message = (
             f"File completed: status={summary_status}, file={file_path}, "
-            f"entries_total={len(entries)}, entries_processed={file_processed_entries}, "
-            f"records_written={file_written_records}, "
-            f"collect_cache_hits={file_collect_hits}"
+            f"entries_total={len(entries)}, "
+            f"entries_processed={file_counts['processed']}, "
+            f"records_written={file_counts['written']}, "
+            f"collect_cache_hits={file_counts['collect_hits']}"
         )
         if assess_dedupe_cache is not None:
             assess_stats = await assess_dedupe_cache.snapshot()
@@ -1071,10 +1069,12 @@ async def _process_single_file(
                 await asyncio.to_thread(_append_jsonl_record, output_file, record)
                 existing_record_ids.add(record_id)
                 state.written_records += 1
+                file_counts["written"] += 1
                 progress["written_records"] = (
                     int(progress.get("written_records", 0)) + 1
                 )
             state.processed_entries += 1
+            file_counts["processed"] += 1
             completed_entry_indices.add(entry_index)
             _advance_file_progress(progress, completed_entry_indices, len(entries))
             progress["last_error"] = str(e)
@@ -1103,10 +1103,12 @@ async def _process_single_file(
                         )
                         existing_record_ids.add(record_id)
                         state.written_records += 1
+                        file_counts["written"] += 1
                         progress["written_records"] = (
                             int(progress.get("written_records", 0)) + 1
                         )
                     state.processed_entries += 1
+                    file_counts["processed"] += 1
                     completed_entry_indices.add(entry_index)
                     _advance_file_progress(
                         progress, completed_entry_indices, len(entries)
@@ -1117,6 +1119,7 @@ async def _process_single_file(
                 # collect mode: nothing to cache for non-assessed entry
                 async with state_lock:
                     state.processed_entries += 1
+                    file_counts["processed"] += 1
                     completed_entry_indices.add(entry_index)
                     _advance_file_progress(
                         progress, completed_entry_indices, len(entries)
@@ -1142,7 +1145,9 @@ async def _process_single_file(
                         await wait_future
                     async with state_lock:
                         state.collect_cache_hits += 1
+                        file_counts["collect_hits"] += 1
                         state.processed_entries += 1
+                        file_counts["processed"] += 1
                         completed_entry_indices.add(entry_index)
                         _advance_file_progress(
                             progress, completed_entry_indices, len(entries)
@@ -1187,6 +1192,7 @@ async def _process_single_file(
 
             async with state_lock:
                 state.processed_entries += 1
+                file_counts["processed"] += 1
                 completed_entry_indices.add(entry_index)
                 _advance_file_progress(progress, completed_entry_indices, len(entries))
                 progress["last_error"] = None
@@ -1263,11 +1269,14 @@ async def _process_single_file(
                     await asyncio.to_thread(_append_jsonl_record, output_file, record)
                     existing_record_ids.add(record_id)
                     state.written_records += 1
+                    file_counts["written"] += 1
                     progress["written_records"] = (
                         int(progress.get("written_records", 0)) + 1
                     )
 
                 state.processed_entries += 1
+
+                file_counts["processed"] += 1
                 completed_entry_indices.add(entry_index)
                 _advance_file_progress(progress, completed_entry_indices, len(entries))
                 progress["last_error"] = None
