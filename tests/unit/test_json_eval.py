@@ -83,7 +83,7 @@ async def test_assess_writes_one_record_per_entry_with_extras(
     assert by_key["a"]["arxiv_id"] == "2601.00001"
     assert by_key["a"]["source_file"] == "refs.bib"
     assert by_key["a"]["cited"] is True
-    assert by_key["a"]["record_id"] == "2601.00001/refs.bib::a::Journal A"
+    assert by_key["a"]["record_id"] == "2601.00001/refs.bib::0::a"
     assert by_key["b"]["state"] == "unsupported_type"
     assert by_key["c"]["state"] == "unsupported_type"
     assert by_key["d"]["source_file"] == "sub/x.bib"
@@ -264,3 +264,40 @@ async def test_cited_only_writes_but_does_not_assess_uncited_lines(
     assert records["a"]["state"] == "assessed"
     assert records["b"]["state"] == "not_cited"
     assert assessed == ["Journal A"]
+
+
+@pytest.mark.asyncio
+async def test_repeated_key_with_same_venue_gives_two_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    input_dir = tmp_path / "in"
+    output_dir = tmp_path / "out"
+    input_dir.mkdir()
+    write_jsonl(input_dir / "submissions.jsonl", [make_submission("2601.00001")])
+    write_jsonl(
+        input_dir / "entries.jsonl",
+        [
+            make_entry("2601.00001", "main.bbl", "a", journal="Journal A"),
+            make_entry("2601.00001", "main.bbl", "a", journal="Journal A"),
+        ],
+    )
+
+    async def _fake_assess(*_args, **_kwargs) -> AssessmentResult:
+        return _fake_assessment()
+
+    monkeypatch.setattr(mass_eval, "_assess_with_retry", _fake_assess)
+    run_args = {
+        "input_path": str(input_dir),
+        "mode": "assess",
+        "output_dir": str(output_dir),
+        "state_file": str(tmp_path / "state.json"),
+        "retry_forever": False,
+    }
+
+    with pytest.raises(SystemExit):
+        await json_eval._async_json_eval_main(resume=False, **run_args)
+    lines = (output_dir / "2601.00001_main.bbl.jsonl").read_text().splitlines()
+    assert [json.loads(line)["record_id"] for line in lines] == [
+        "2601.00001/main.bbl::0::a",
+        "2601.00001/main.bbl::1::a",
+    ]
