@@ -180,7 +180,9 @@ async def test_duplicate_line_is_written_but_not_assessed(
     output_dir = tmp_path / "out"
     input_dir.mkdir()
     write_jsonl(input_dir / "submissions.jsonl", [make_submission("2601.00001")])
-    copy = make_entry("2601.00001", "main.bbl", "a", entry_type=None, journal="Journal B")
+    copy = make_entry(
+        "2601.00001", "main.bbl", "a", entry_type=None, journal="Journal B"
+    )
     copy["duplicate_of"] = "refs.bib"
     write_jsonl(
         input_dir / "entries.jsonl",
