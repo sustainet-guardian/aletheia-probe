@@ -265,6 +265,12 @@ class BibtexBatchAssessor:
                     f"date={retraction_result.retraction_date}, "
                     f"sources={retraction_result.sources}"
                 )
+            elif retraction_result.is_retraction_notice:
+                entry.retraction_info = retraction_result.to_dict()
+                status_logger.info(
+                    f"[{entry_index}/{total_entries}] Retraction notice of "
+                    f"{retraction_result.retraction_doi}: {entry.title or entry.key}"
+                )
 
         # Normalize the journal name for assessment
         query_input = input_normalizer.normalize(entry.journal_name)

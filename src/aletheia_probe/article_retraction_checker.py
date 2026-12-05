@@ -19,6 +19,10 @@ detail_logger = get_detail_logger()
 # DOI format pattern - matches standard DOI structure (10.xxxx/...)
 DOI_PATTERN = re.compile(r"^10\.\d{4,}/[^\s]+$")
 
+# retraction_type of a DOI that is itself a retraction notice (Crossref
+# 'update-to'); its retraction_doi is then the retracted work.
+RETRACTION_NOTICE_TYPE = "retraction_notice"
+
 
 class ArticleRetractionResult:
     """Result of checking an article for retraction status."""
@@ -42,6 +46,11 @@ class ArticleRetractionResult:
         self.retraction_reason = retraction_reason
         self.sources = sources or []
         self.checked_sources = checked_sources or []
+
+    @property
+    def is_retraction_notice(self) -> bool:
+        """True if the DOI is a retraction notice, not a retracted article."""
+        return self.retraction_type == RETRACTION_NOTICE_TYPE
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary representation."""
@@ -149,7 +158,7 @@ class ArticleRetractionChecker:
         try:
             crossref_result = await self._check_crossref_api(normalized_doi)
             checked_sources.append("crossref")
-            if crossref_result.is_retracted:
+            if crossref_result.is_retracted or crossref_result.is_retraction_notice:
                 result = crossref_result
                 result.checked_sources = checked_sources
                 self._cache_result(result, "crossref")
@@ -269,12 +278,19 @@ class ArticleRetractionChecker:
                 (from 'updated-by' or 'update-to').
             full_message: The update relations of the work ('updated-by', 'update-to').
             is_notice: Whether the update info comes from a retraction notice ('update-to')
-                rather than an update to the work itself. Defaults to False.
+                rather than an update to the work itself. A notice is not
+                retracted: ``is_retracted`` is False, ``retraction_type`` is
+                ``RETRACTION_NOTICE_TYPE`` and ``retraction_doi`` is the
+                retracted work. Defaults to False.
 
         Returns:
             ArticleRetractionResult containing the parsed retraction details.
         """
-        retraction_type = update_info.get("type", "retraction")
+        retraction_type = (
+            RETRACTION_NOTICE_TYPE
+            if is_notice
+            else update_info.get("type", "retraction")
+        )
         retraction_date = None
         retraction_doi = update_info.get("DOI")
 
@@ -291,9 +307,10 @@ class ArticleRetractionChecker:
         # Extract reason from label if available
         retraction_reason = update_info.get("label")
 
+        # A notice is not retracted; its retraction_doi is the retracted work.
         return ArticleRetractionResult(
             doi=doi,
-            is_retracted=True,
+            is_retracted=not is_notice,
             retraction_type=retraction_type,
             retraction_date=retraction_date,
             retraction_doi=retraction_doi,
