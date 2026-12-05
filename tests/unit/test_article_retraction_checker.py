@@ -500,9 +500,9 @@ class TestArticleRetractionCheckerCrossrefAPI:
 
     @pytest.mark.asyncio
     async def test_check_crossref_api_update_to_retraction(self, retraction_cache):
-        """Test Crossref API with 'update-to' retraction field."""
+        """A DOI with 'update-to' retraction is a notice, not retracted (#1235)."""
         checker = ArticleRetractionChecker(retraction_cache)
-        doi = "10.1234/retracted.via.update.to"
+        doi = "10.1234/retraction.notice"
 
         crossref_response = {
             "status": "ok",
@@ -527,7 +527,9 @@ class TestArticleRetractionCheckerCrossrefAPI:
             result = await checker._check_crossref_api(doi)
 
             assert result.doi == doi
-            assert result.is_retracted is True
+            assert result.is_retracted is False
+            assert result.is_retraction_notice is True
+            assert result.retraction_doi == "10.1234/retraction"
 
 
 class TestArticleRetractionCheckerParseRetraction:
@@ -837,8 +839,34 @@ class TestArticleRetractionCheckerCrossrefMode:
             ]
         }
         result = checker._retraction_from_updates("10.1016/notice", updates)
-        assert result.is_retracted is True
+        assert result.is_retracted is False
+        assert result.is_retraction_notice is True
         assert result.retraction_doi == "10.1016/s0140-6736(97)11096-0"
+        assert result.retraction_date == "2010-02-06"
+
+    @pytest.mark.asyncio
+    async def test_retraction_notice_survives_the_cache(self, retraction_cache):
+        """The second check (cache hit) still reports the notice (#1235)."""
+        doi = "10.1016/s0140-6736(10)60175-4"
+        notice = {
+            "update-to": [
+                {"type": "retraction", "DOI": "10.1016/s0140-6736(97)11096-0"}
+            ]
+        }
+        adapter = _FakeLocalAdapter({doi: notice})
+        checker = ArticleRetractionChecker(retraction_cache)
+        with patch(
+            "aletheia_probe.article_retraction_checker.create_crossref_client",
+            side_effect=lambda **_k: adapter,
+        ):
+            first = await checker.check_doi(doi)
+            second = await checker.check_doi(doi)
+
+        assert adapter.asked == [doi]
+        for result in (first, second):
+            assert result.is_retracted is False
+            assert result.is_retraction_notice is True
+            assert result.retraction_doi == "10.1016/s0140-6736(97)11096-0"
 
     @pytest.mark.asyncio
     async def test_correction_only_is_not_a_retraction(self, retraction_cache):

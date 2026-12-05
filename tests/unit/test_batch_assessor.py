@@ -157,6 +157,30 @@ class TestBibtexBatchAssessor:
         assert len(result.assessment_results) == 2
 
     @pytest.mark.asyncio
+    async def test_cited_retraction_notice_is_not_counted_as_retracted(
+        self, sample_bibtex_file: Path, mock_dispatcher, mock_retraction_checker
+    ):
+        """A cited retraction notice is no retracted article (#1235)."""
+        mock_retraction_checker.check_doi.return_value = ArticleRetractionResult(
+            doi="10.1038/s41586-023-00001-0",
+            is_retracted=False,
+            retraction_type="retraction_notice",
+            retraction_doi="10.1038/retracted",
+            sources=["crossref"],
+        )
+
+        result = await BibtexBatchAssessor.assess_bibtex_file(sample_bibtex_file)
+
+        assert result.retracted_articles_count == 0
+        entries = [entry for entry, _ in result.assessment_results]
+        assert not any(entry.is_retracted for entry in entries)
+        assert all(
+            entry.retraction_info
+            and entry.retraction_info["retraction_doi"] == "10.1038/retracted"
+            for entry in entries
+        )
+
+    @pytest.mark.asyncio
     async def test_assess_bibtex_with_predatory_journals(
         self, predatory_bibtex_file: Path, mock_retraction_checker
     ):

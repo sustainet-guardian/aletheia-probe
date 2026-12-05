@@ -630,6 +630,7 @@ The system checks multiple sources in priority order:
 
 2. **Crossref** (API or local platform)
    - Reads the update relations of the work: `updated-by` (the work was retracted) and `update-to` (the work is a retraction notice)
+   - A cited retraction notice is not a retracted article: it is not counted, and the result names the retracted work (`retraction_type` `retraction_notice`, `retraction_doi`)
    - Used as fallback when local database doesn't have the article
    - `CROSSREF_MODE=local` reads them from the local Crossref platform (`get_work_updates` of the adapter) instead of the API
 
