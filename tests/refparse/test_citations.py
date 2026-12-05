@@ -132,3 +132,14 @@ def test_bibliography_style_formatting_commands_are_not_citations() -> None:
     )
     result = analyze({"main.tex": text})
     assert result.cited_keys == set()
+
+
+def test_cite_counts_count_commands_per_key() -> None:
+    files = {
+        "main.tex": "\\begin{document}\\cite{a,b}\\citep{a}\n% \\cite{a}\n"
+        "\\input{sec}\\nocite{a,n}\\cite{a,a}\\end{document}",
+        "sec.tex": "\\citet{b}",
+    }
+    result = analyze(files)
+    assert result.cite_counts == {"a": 3, "b": 2}
+    assert set(result.cite_counts) == result.cited_keys

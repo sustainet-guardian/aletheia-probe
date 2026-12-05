@@ -6,7 +6,8 @@ finds:
   - the main file: the file with \\begin{document}; if several files have it,
     the one with \\title{...} is chosen when exactly one does, otherwise None;
   - the citation keys of all files reachable from the main file via \\input and
-    \\include (all .tex files if there is no main file);
+    \\include (all .tex files if there is no main file), and for each key the
+    number of citation commands that name it;
   - the \\nocite keys, and whether \\nocite{*} is used;
   - the raw and the plain title.
 
@@ -54,6 +55,9 @@ class TexAnalysis:
     title_raw: str | None
     title_plain: str | None
     cited_keys: set[str] = field(default_factory=set)
+    # Number of citation commands that name the key. A key named twice in one
+    # command counts once. \nocite is not counted.
+    cite_counts: dict[str, int] = field(default_factory=dict)
     nocite_keys: set[str] = field(default_factory=set)
     nocite_star: bool = False
     files_used: list[str] = field(default_factory=list)
@@ -201,7 +205,10 @@ def analyze(files: dict[str, str]) -> TexAnalysis:
     for name in seen:
         text = tex[name]
         for match in _CITE_RE.finditer(text):
-            result.cited_keys |= _split_keys(match.group(1))
+            keys = _split_keys(match.group(1))
+            result.cited_keys |= keys
+            for key in keys:
+                result.cite_counts[key] = result.cite_counts.get(key, 0) + 1
         for match in _NOCITE_RE.finditer(text):
             keys = _split_keys(match.group(1))
             if "*" in keys:
