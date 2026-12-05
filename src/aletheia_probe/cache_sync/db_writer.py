@@ -115,7 +115,7 @@ class AsyncDBWriter:
                         "Received shutdown signal, exiting writer loop"
                     )
                     if wrote:
-                        self._update_planner_statistics()
+                        await asyncio.to_thread(self._update_planner_statistics)
                     break
 
                 source_name = write_data["source_name"]
@@ -130,9 +130,11 @@ class AsyncDBWriter:
                     f"record_count={len(journals)}"
                 )
 
-                # Perform optimized batch database writes
-                write_result = self._batch_write_journals(
-                    source_name, list_type, journals
+                # The write runs in a worker thread, so that the downloads of
+                # the other sources go on meanwhile (#1237). The loop still
+                # awaits each write: writes stay sequential.
+                write_result = await asyncio.to_thread(
+                    self._write_and_log, source_name, list_type, journals
                 )
 
                 wrote = True
@@ -143,14 +145,6 @@ class AsyncDBWriter:
                 self.detail_logger.debug(
                     f"Batch write completed: total_records={total_records}, "
                     f"unique_journals={unique_journals}, duplicates={duplicates}"
-                )
-
-                data_source_manager = DataSourceManager()
-                data_source_manager.log_update(
-                    source_name,
-                    UpdateType.FULL.value,
-                    UpdateStatus.SUCCESS.value,
-                    records_updated=total_records,
                 )
 
                 if duplicates > 0:
@@ -168,6 +162,19 @@ class AsyncDBWriter:
                 self.detail_logger.exception(
                     f"Detailed database write error for {source_name}"
                 )
+
+    def _write_and_log(
+        self, source_name: str, list_type: str, journals: list[JournalDataDict]
+    ) -> dict[str, int]:
+        """Write one source and record the update (blocking; run in a thread)."""
+        write_result = self._batch_write_journals(source_name, list_type, journals)
+        DataSourceManager().log_update(
+            source_name,
+            UpdateType.FULL.value,
+            UpdateStatus.SUCCESS.value,
+            records_updated=write_result["total_records"],
+        )
+        return write_result
 
     def _update_planner_statistics(self) -> None:
         """Run ANALYZE so that SQLite uses the name and key indexes.

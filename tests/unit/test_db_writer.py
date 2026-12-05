@@ -3,6 +3,7 @@
 
 import asyncio
 import sqlite3
+import time
 from unittest.mock import Mock, patch
 
 import pytest
@@ -195,6 +196,36 @@ class TestAsyncDBWriter:
             await db_writer.start_writer()
             await db_writer.stop_writer()
         mock_analyze.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_event_loop_runs_while_a_source_is_written(self, db_writer):
+        """A long write does not block the downloads of other sources (#1237)."""
+
+        def slow_write(*_args: object) -> dict[str, int]:
+            time.sleep(1.0)
+            return {"total_records": 1, "unique_journals": 1, "duplicates": 0}
+
+        ticks = 0
+
+        async def other_download() -> None:
+            nonlocal ticks
+            for _ in range(20):
+                await asyncio.sleep(0.02)
+                ticks += 1
+
+        with (
+            patch.object(db_writer, "_batch_write_journals", side_effect=slow_write),
+            patch("aletheia_probe.cache_sync.db_writer.DataSourceManager"),
+            patch.object(db_writer, "_update_planner_statistics"),
+        ):
+            download = asyncio.create_task(other_download())
+            await db_writer.start_writer()
+            await db_writer.queue_write("big_source", "legitimate", [])
+            # The download has to finish within 0.8 s while the write takes 1 s
+            await asyncio.wait_for(download, timeout=0.8)
+            await db_writer.stop_writer()
+
+        assert ticks == 20
 
     @pytest.mark.asyncio
     async def test_db_writer_loop_database_error(self, db_writer):
