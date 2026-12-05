@@ -628,10 +628,10 @@ The system checks multiple sources in priority order:
    - Contains ~50,000+ retracted articles indexed by DOI
    - Checked first for immediate results
 
-2. **Crossref API** (real-time)
-   - Queries Crossref metadata for retraction notices
-   - Looks for 'update-by' and 'update-to' fields
+2. **Crossref** (API or local platform)
+   - Reads the update relations of the work: `updated-by` (the work was retracted) and `update-to` (the work is a retraction notice)
    - Used as fallback when local database doesn't have the article
+   - `CROSSREF_MODE=local` reads them from the local Crossref platform (`get_work_updates` of the adapter) instead of the API
 
 3. **Intelligent Caching**
    - 30-day cache for all retraction checks

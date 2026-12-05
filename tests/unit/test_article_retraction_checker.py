@@ -752,3 +752,124 @@ class TestArticleRetractionCheckerIntegration:
             assert result.is_retracted is False
             assert "retraction_watch_local" in result.checked_sources
             assert "crossref" in result.checked_sources
+
+
+class _FakeLocalAdapter:
+    """Local Crossref adapter that answers from a dict (CROSSREF_MODE=local)."""
+
+    def __init__(self, updates: dict[str, dict]) -> None:
+        self._updates = updates
+        self.asked: list[str] = []
+
+    async def __aenter__(self) -> "_FakeLocalAdapter":
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        pass
+
+    async def get_work_updates(self, doi: str) -> dict | None:
+        self.asked.append(doi)
+        return self._updates.get(doi)
+
+
+class TestArticleRetractionCheckerCrossrefMode:
+    """The check honours CROSSREF_MODE (#1233)."""
+
+    _RETRACTED = {
+        "updated-by": [
+            {
+                "type": "retraction",
+                "DOI": "10.1016/s0140-6736(10)60175-4",
+                "label": "Retraction",
+                "source": "retraction-watch",
+                "updated": {"date-parts": [[2010, 2, 6]]},
+            }
+        ],
+        "update-to": [],
+    }
+
+    @pytest.mark.asyncio
+    async def test_check_uses_client_from_factory_not_api(self, retraction_cache):
+        """The client comes from create_crossref_client (local adapter here)."""
+        doi = "10.1016/s0140-6736(97)11096-0"
+        adapter = _FakeLocalAdapter({doi: self._RETRACTED})
+        with (
+            patch(
+                "aletheia_probe.article_retraction_checker.create_crossref_client",
+                side_effect=lambda **_k: adapter,
+            ),
+            patch("aiohttp.ClientSession.get") as mock_get,
+        ):
+            result = await ArticleRetractionChecker(retraction_cache).check_doi(doi)
+
+        assert adapter.asked == [doi]
+        mock_get.assert_not_called()
+        assert result.is_retracted is True
+        assert result.retraction_doi == "10.1016/s0140-6736(10)60175-4"
+        assert result.retraction_date == "2010-02-06"
+
+    @pytest.mark.asyncio
+    async def test_factory_returns_local_adapter_in_local_mode(self, monkeypatch):
+        import sys
+        import types
+
+        from aletheia_probe.backends.crossref_analyzer import create_crossref_client
+
+        module = types.ModuleType("aletheia_crossref_adapter")
+        module.LocalCrossrefAdapter = lambda: _FakeLocalAdapter({})  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "aletheia_crossref_adapter", module)
+        monkeypatch.setenv("CROSSREF_MODE", "local")
+
+        client = create_crossref_client(email="", base_url="", headers={})
+
+        assert isinstance(client, _FakeLocalAdapter)
+
+    @pytest.mark.asyncio
+    async def test_retraction_notice_via_update_to(self, retraction_cache):
+        checker = ArticleRetractionChecker(retraction_cache)
+        updates = {
+            "update-to": [
+                {
+                    "type": "retraction",
+                    "DOI": "10.1016/s0140-6736(97)11096-0",
+                    "updated": {"date-parts": [[2010, 2, 6]]},
+                }
+            ]
+        }
+        result = checker._retraction_from_updates("10.1016/notice", updates)
+        assert result.is_retracted is True
+        assert result.retraction_doi == "10.1016/s0140-6736(97)11096-0"
+
+    @pytest.mark.asyncio
+    async def test_correction_only_is_not_a_retraction(self, retraction_cache):
+        checker = ArticleRetractionChecker(retraction_cache)
+        updates = {"updated-by": [{"type": "correction", "DOI": "10.1/c"}]}
+        result = checker._retraction_from_updates("10.1/a", updates)
+        assert result.is_retracted is False
+
+    @pytest.mark.asyncio
+    async def test_http_client_work_updates_shape(self):
+        from aletheia_probe.backends.crossref_analyzer import _CrossrefHttpClient
+
+        client = _CrossrefHttpClient(email="", base_url="https://x", headers={})
+        cases = [
+            (
+                200,
+                {"message": {"DOI": "10.1/a", "updated-by": [{"type": "retraction"}]}},
+            ),
+            (200, {"message": {"DOI": "10.1/b"}}),
+            (404, {}),
+        ]
+        results = []
+        for status, body in cases:
+            with patch("aiohttp.ClientSession.get") as mock_get:
+                response = Mock(status=status)
+                response.json = AsyncMock(return_value=body)
+                mock_get.return_value.__aenter__.return_value = response
+                results.append(await client.get_work_updates("10.1/x"))
+
+        assert results == [
+            {"updated-by": [{"type": "retraction"}], "update-to": []},
+            None,
+            None,
+        ]

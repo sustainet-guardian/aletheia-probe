@@ -7,6 +7,8 @@ from typing import Any
 
 import aiohttp
 
+from .backend_exceptions import BackendError
+from .backends.crossref_analyzer import create_crossref_client
 from .cache import RetractionCache
 from .logging_config import get_detail_logger, get_status_logger
 
@@ -197,10 +199,11 @@ class ArticleRetractionChecker:
 
     async def _check_crossref_api(self, doi: str) -> ArticleRetractionResult:
         """
-        Check Crossref API for retraction status.
+        Check Crossref for retraction status.
 
-        Uses the Crossref REST API to check if a DOI has been retracted.
-        Looks for the 'update-to' or 'updated-by' fields in the response.
+        Reads the update relations of the work: ``updated-by`` (the work was
+        retracted) and ``update-to`` (the work is a retraction notice).
+        ``CROSSREF_MODE`` selects the live API or the local platform.
 
         Args:
             doi: The DOI to check
@@ -208,63 +211,44 @@ class ArticleRetractionChecker:
         Returns:
             ArticleRetractionResult
         """
-        url = f"{self.crossref_base_url}/works/{doi}"
+        client = create_crossref_client(
+            email=self.email, base_url=self.crossref_base_url, headers=self.headers
+        )
+        try:
+            async with client:
+                updates = await client.get_work_updates(doi)
+        except asyncio.TimeoutError:
+            detail_logger.warning(f"Crossref timeout for {doi}")
+            return ArticleRetractionResult(doi=doi, is_retracted=False)
+        except (
+            aiohttp.ClientError,
+            BackendError,
+            ValueError,
+            KeyError,
+            AttributeError,
+        ) as e:
+            detail_logger.warning(f"Error checking Crossref for {doi}: {e}")
+            return ArticleRetractionResult(doi=doi, is_retracted=False)
+        return self._retraction_from_updates(doi, updates or {})
 
-        async with aiohttp.ClientSession(
-            headers=self.headers,
-            timeout=aiohttp.ClientTimeout(total=self.api_timeout_seconds),
-            trust_env=True,
-        ) as session:
-            try:
-                async with session.get(url) as response:
-                    if response.status == 404:
-                        detail_logger.debug(f"DOI not found in Crossref: {doi}")
-                        return ArticleRetractionResult(doi=doi, is_retracted=False)
+    def _retraction_from_updates(
+        self, doi: str, updates: dict[str, Any]
+    ) -> ArticleRetractionResult:
+        """The retraction among the update relations of a work, if any."""
+        for update in updates.get("updated-by") or []:
+            update_type = str(update.get("type", "")).lower()
+            if "retract" in update_type:
+                return self._parse_crossref_retraction(doi, update, updates)
 
-                    if response.status != 200:
-                        detail_logger.warning(
-                            f"Crossref API returned status {response.status} for {doi}"
-                        )
-                        return ArticleRetractionResult(doi=doi, is_retracted=False)
+        # A retraction notice points to the retracted work with 'update-to'
+        for update in updates.get("update-to") or []:
+            update_type = str(update.get("type", "")).lower()
+            if "retract" in update_type:
+                return self._parse_crossref_retraction(
+                    doi, update, updates, is_notice=True
+                )
 
-                    data = await response.json()
-                    message = data.get("message", {})
-
-                    # Check for retraction information in 'update-to' or 'updated-by' fields
-                    # 'updated-by' indicates this work has been updated (potentially retracted)
-                    updated_by = message.get("updated-by")
-                    if (
-                        updated_by
-                        and isinstance(updated_by, list)
-                        and len(updated_by) > 0
-                    ):
-                        # Check if any update is a retraction
-                        for update in updated_by:
-                            update_type = update.get("type", "").lower()
-                            if "retract" in update_type or update_type == "retraction":
-                                return self._parse_crossref_retraction(
-                                    doi, update, message
-                                )
-
-                    # Also check 'update-to' field (for retraction notices)
-                    # This is less common but possible
-                    update_to = message.get("update-to")
-                    if update_to and isinstance(update_to, list):
-                        for update in update_to:
-                            update_type = update.get("type", "").lower()
-                            if "retract" in update_type:
-                                return self._parse_crossref_retraction(
-                                    doi, update, message, is_notice=True
-                                )
-
-                    return ArticleRetractionResult(doi=doi, is_retracted=False)
-
-            except asyncio.TimeoutError:
-                detail_logger.warning(f"Crossref API timeout for {doi}")
-                return ArticleRetractionResult(doi=doi, is_retracted=False)
-            except (aiohttp.ClientError, ValueError, KeyError, AttributeError) as e:
-                detail_logger.warning(f"Error checking Crossref for {doi}: {e}")
-                return ArticleRetractionResult(doi=doi, is_retracted=False)
+        return ArticleRetractionResult(doi=doi, is_retracted=False)
 
     def _parse_crossref_retraction(
         self,
@@ -283,7 +267,7 @@ class ArticleRetractionChecker:
             doi: The DOI of the article being checked.
             update_info: Dictionary containing the specific update information
                 (from 'updated-by' or 'update-to').
-            full_message: The complete 'message' dictionary from the Crossref API response.
+            full_message: The update relations of the work ('updated-by', 'update-to').
             is_notice: Whether the update info comes from a retraction notice ('update-to')
                 rather than an update to the work itself. Defaults to False.
 
