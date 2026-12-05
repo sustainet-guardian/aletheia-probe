@@ -127,6 +127,7 @@ class TestAsyncDBWriter:
             patch(
                 "aletheia_probe.cache_sync.db_writer.DataSourceManager"
             ) as mock_get_cache_manager,
+            patch.object(db_writer, "_update_planner_statistics") as mock_analyze,
         ):
             mock_cache_manager = Mock()
             mock_get_cache_manager.return_value = mock_cache_manager
@@ -149,6 +150,51 @@ class TestAsyncDBWriter:
                 "test_source", "predatory", test_journals
             )
             mock_cache_manager.log_update.assert_called_once()
+            mock_analyze.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_writer_updates_planner_statistics_after_writing(
+        self, db_writer, memory_db
+    ):
+        """After the last write the name lookup uses an index (#1231)."""
+        journals: list[JournalDataDict] = [
+            {"journal_name": f"Journal {i}", "normalized_name": f"journal {i}"}
+            for i in range(50)
+        ]
+        with patch(
+            "aletheia_probe.cache_sync.db_writer.DataSourceManager"
+        ) as mock_dsm_class:
+            dsm = DataSourceManager(memory_db)
+            mock_dsm_class.return_value = dsm
+            await db_writer.start_writer()
+            await db_writer.queue_write("test_source", "predatory", journals)
+            await db_writer.stop_writer()
+
+        with get_configured_connection(memory_db) as conn:
+            stats = conn.execute(
+                "SELECT COUNT(*) FROM sqlite_stat1 WHERE tbl = 'journals'"
+            ).fetchone()[0]
+            plan = " ".join(
+                row[3]
+                for row in conn.execute(
+                    "EXPLAIN QUERY PLAN SELECT j.id FROM journals j "
+                    "JOIN source_assessments sa ON j.id = sa.journal_id "
+                    "JOIN data_sources ds ON sa.source_id = ds.id "
+                    "WHERE ds.name = ? AND sa.assessment = ? "
+                    "AND (LOWER(j.normalized_name) = ? OR LOWER(j.display_name) = ?)",
+                    ("test_source", "predatory", "journal 1", "journal 1"),
+                )
+            )
+        assert stats > 0
+        assert "idx_journals_normalized_name_lower" in plan
+
+    @pytest.mark.asyncio
+    async def test_writer_without_writes_does_not_analyze(self, db_writer):
+        """A sync that wrote nothing leaves the statistics alone."""
+        with patch.object(db_writer, "_update_planner_statistics") as mock_analyze:
+            await db_writer.start_writer()
+            await db_writer.stop_writer()
+        mock_analyze.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_db_writer_loop_database_error(self, db_writer):
