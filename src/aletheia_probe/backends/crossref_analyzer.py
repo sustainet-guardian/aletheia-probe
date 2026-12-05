@@ -166,6 +166,43 @@ class _CrossrefHttpClient:
                 items = data.get("message", {}).get("items", [])
                 return [dict(item) for item in items if isinstance(item, dict)]
 
+    async def get_work_updates(self, doi: str) -> dict[str, Any] | None:
+        """Get the update relations of a work from the live Crossref API.
+
+        One request, no retries: a failed request means "unknown" for the
+        caller. Same shape as ``get_work_updates`` of the local adapter.
+
+        Args:
+            doi: Normalized DOI
+
+        Returns:
+            ``{"updated-by": [...], "update-to": [...]}`` with the entries of
+            the work, or None if Crossref does not know the DOI or the work
+            has no update relations
+        """
+        url = f"{self._base_url}/works/{doi}"
+        async with aiohttp.ClientSession(
+            headers=self._headers,
+            timeout=aiohttp.ClientTimeout(total=_API_TIMEOUT),
+            trust_env=True,
+        ) as session:
+            async with session.get(url) as response:
+                _check_rate_limit_response(response)
+                if response.status == 404:
+                    return None
+                if response.status != 200:
+                    raise BackendError(
+                        f"Crossref API returned status {response.status} for {doi}",
+                        backend_name="crossref_analyzer",
+                    )
+                data = await response.json()
+        message = data.get("message", {}) if isinstance(data, dict) else {}
+        updates = {
+            key: [item for item in message.get(key) or [] if isinstance(item, dict)]
+            for key in ("updated-by", "update-to")
+        }
+        return updates if any(updates.values()) else None
+
 
 def _check_rate_limit_response(response: aiohttp.ClientResponse) -> None:
     """Raise RateLimitError if the response indicates rate limiting."""
