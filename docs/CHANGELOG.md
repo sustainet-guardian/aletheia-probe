@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The backend results in the records of `mass-eval` and `json --mode assess` can be read back as `BackendResult` again: the fallback strategies (`fallback_chain.strategies`, `fallback_chain.attempts[].strategy`, `successful_strategy`) are written as their values (`"issn"`) instead of `"FallbackStrategy.ISSN"` (#1253).
 - `mass-eval` and `json` wrote only one record when a key occurred twice with the same venue in one bibliography file: the record id `<file>::<key>::<venue>` was the same, and records are deduplicated by id. The id is now `<file>::<position>::<key>`, one per entry. In the arXiv test data of January 2026, 151 records in 36 files were missing (3,075,108 entries processed, 3,074,957 records written) (#1247).
 - The `File completed` status log line of `mass-eval` and `json` now counts only the entries and records of its own file. Before, `entries_processed`, `records_written` and `collect_cache_hits` were differences of the run-wide counters and included the files processed in parallel at the same time (#1248).
 - `sync` no longer lets downloads time out while it writes a large source: the database writes run in a worker thread instead of blocking the event loop. Before, writing Retraction Watch and Scopus (35 s) made `predatoryjournals` and `ugc_care_cloned` fail with `TimeoutError` in a full sync (#1237).
