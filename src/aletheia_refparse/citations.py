@@ -44,10 +44,24 @@ _CITE_RE = re.compile(
     rf"\\({_CITE_COMMANDS})\*?(?:\s*\[[^\]]*\]){{0,2}}\s*\{{([^{{}}]*)\}}"
 )
 _NOCITE_RE = re.compile(r"\\nocite\s*\{([^{}]*)\}")
-_INPUT_RE = re.compile(r"\\(?:input|include|subfile)\s*\{([^{}]+)\}")
+# \input, \include and \subfile with an optional star, and the name either in
+# braces or (as TeX allows) bare after white space. Commands that merely start
+# with these words (\includegraphics, \inputenc) are not matched.
+_INPUT_RE = re.compile(
+    r"\\(?:input|include|subfile)(?![A-Za-z@])\*?\s*(?:\{([^{}]+)\}|(?<=\s)([^\s{}\\%$]+))"
+)
+# \import{dir/}{file} and \subimport{dir/}{file} of the import package.
+_IMPORT_RE = re.compile(r"\\(?:sub)?import\*?\s*\{([^{}]*)\}\s*\{([^{}]+)\}")
 _BEGIN_DOC = "\\begin{document}"
 _TITLE_START = re.compile(r"\\title\s*(?:\[[^\]]*\]\s*)?\{")
 _END_DOC = "\\end{document}"
+# The text just before a token ends with the start of a macro definition, so the
+# token is part of the definition (\newcommand{\bd}{\begin{document}}).
+_DEFINITION_START = re.compile(
+    r"(?:\\(?:re)?newcommand\*?\s*\{?\\[A-Za-z@]+\}?\s*(?:\[\d\]\s*)*\{"
+    r"|\\[gex]?def\s*\\[A-Za-z@]+\s*\{"
+    r"|\\let\s*\\[A-Za-z@]+\s*=?\s*)\s*$"
+)
 # \chapter and \section (with star and short title); \subsection is not a
 # section heading here.
 _SECTION_START = re.compile(r"\\(?:chapter|section)\*?\s*(?:\[[^\]]*\]\s*)?\{")
@@ -162,6 +176,24 @@ def _match_input(candidates: set[str], members: list[str], fold: bool) -> str | 
     return None
 
 
+def _includes(text: str) -> list[tuple[int, int, str]]:
+    """Start, end and file name of every include command, in text order.
+
+    Covers \\input, \\include and \\subfile (name in braces or bare) and the
+    \\import and \\subimport commands of the import package (directory and file).
+    """
+    found = []
+    for match in _INPUT_RE.finditer(text):
+        found.append((match.start(), match.end(), match.group(1) or match.group(2)))
+    for match in _IMPORT_RE.finditer(text):
+        directory = match.group(1).strip().removeprefix("./").strip("/")
+        name = match.group(2).strip().removeprefix("./")
+        found.append(
+            (match.start(), match.end(), f"{directory}/{name}" if directory else name)
+        )
+    return sorted(found)
+
+
 def _resolve_input(name: str, members: list[str]) -> str | None:
     """Find the member file that an \\input, \\include or \\subfile name refers to.
 
@@ -189,24 +221,34 @@ def _reading_text(tex: dict[str, str], start: list[str]) -> str:
         text = tex[name]
         parts: list[str] = []
         last = 0
-        for match in _INPUT_RE.finditer(text):
-            target = _resolve_input(match.group(1), list(tex))
+        for begin, end, include in _includes(text):
+            target = _resolve_input(include, list(tex))
             if target is None or target in inserted:
                 continue
-            parts.append(text[last : match.start()])
+            parts.append(text[last:begin])
             parts.append(expand(target))
-            last = match.end()
+            last = end
         parts.append(text[last:])
         return "".join(parts)
 
     return "\n".join(expand(name) for name in start if name not in inserted)
 
 
+def find_outside_definition(text: str, token: str, start: int = 0) -> int:
+    """Index of the first token that is not inside a macro definition, or -1."""
+    index = text.find(token, start)
+    while index >= 0:
+        if _DEFINITION_START.search(text[max(0, index - 200) : index]) is None:
+            return index
+        index = text.find(token, index + 1)
+    return -1
+
+
 def _body_bounds(text: str) -> tuple[int, int]:
     """Start and end of the document body, or of the whole text without one."""
-    begin = text.find(_BEGIN_DOC)
+    begin = find_outside_definition(text, _BEGIN_DOC)
     start = 0 if begin < 0 else begin + len(_BEGIN_DOC)
-    end = text.find(_END_DOC, start)
+    end = find_outside_definition(text, _END_DOC, start)
     return start, len(text) if end < 0 else end
 
 
@@ -262,7 +304,11 @@ def analyze(files: dict[str, str]) -> TexAnalysis:
         for name, text in files.items()
         if name.lower().endswith(".tex")
     }
-    candidates = sorted(name for name, text in tex.items() if _BEGIN_DOC in text)
+    candidates = sorted(
+        name
+        for name, text in tex.items()
+        if find_outside_definition(text, _BEGIN_DOC) >= 0
+    )
     with_title = [name for name in candidates if raw_title(tex[name]) is not None]
     if len(candidates) == 1:
         main: str | None = candidates[0]
@@ -282,8 +328,8 @@ def analyze(files: dict[str, str]) -> TexAnalysis:
         if name in seen or name not in tex:
             continue
         seen.append(name)
-        for match in reversed(list(_INPUT_RE.finditer(tex[name]))):
-            target = _resolve_input(match.group(1), list(tex))
+        for _, _, include in reversed(_includes(tex[name])):
+            target = _resolve_input(include, list(tex))
             if target is not None:
                 stack.append(target)
 

@@ -209,3 +209,102 @@ def test_a_file_input_twice_is_read_once() -> None:
     result = analyze(files)
     assert result.cite_counts == {"a": 1}
     assert result.cite_commands == {"cite": 1}
+
+
+def test_include_with_star_is_followed_and_gives_the_heading() -> None:
+    files = {
+        "main.tex": "\\title{T}\\begin{document}\\include*{intro}\\end{document}",
+        "intro.tex": "\\section{Introduction}\\cite{k}",
+    }
+    result = analyze(files)
+    assert result.cited_keys == {"k"}
+    assert result.first_cite_section["k"] == "Introduction"
+
+
+def test_input_without_braces_is_followed() -> None:
+    files = {
+        "main.tex": "\\title{T}\\begin{document}\n\\input intro\n\\end{document}",
+        "intro.tex": "\\section{Intro}\\cite{k}",
+    }
+    result = analyze(files)
+    assert result.cited_keys == {"k"}
+    assert result.first_cite_section["k"] == "Intro"
+
+
+def test_input_without_braces_keeps_the_text_after_it_in_place() -> None:
+    files = {
+        "main.tex": "\\begin{document}\\input sec \\cite{c}\\end{document}",
+        "sec.tex": "\\cite{b}",
+    }
+    pos = analyze(files).first_cite_position
+    assert pos["b"] < pos["c"]
+
+
+def test_commands_that_only_start_with_input_or_include_are_no_includes() -> None:
+    files = {
+        "main.tex": (
+            "\\title{T}\\usepackage[utf8]{inputenc}\\begin{document}"
+            "\\includegraphics{fig} \\includeonly{part}\\inputencoding{x}\\end{document}"
+        ),
+        "fig.tex": "\\cite{no}",
+        "part.tex": "\\cite{no2}",
+        "x.tex": "\\cite{no3}",
+    }
+    assert analyze(files).cited_keys == set()
+
+
+def test_import_of_the_import_package_is_followed() -> None:
+    files = {
+        "main.tex": (
+            "\\title{T}\\begin{document}\\import{./sections/}{intro.tex}"
+            "\\import{sections/}{method}\\end{document}"
+        ),
+        "sections/intro.tex": "\\section{Intro}\\cite{a}",
+        "sections/method.tex": "\\section{Method}\\cite{b}",
+    }
+    result = analyze(files)
+    assert result.cited_keys == {"a", "b"}
+    assert result.first_cite_section == {"a": "Intro", "b": "Method"}
+
+
+def test_import_with_an_empty_directory_and_subimport() -> None:
+    files = {
+        "main.tex": "\\title{T}\\begin{document}\\import{}{part}\\subimport{dir}{sub}\\end{document}",
+        "part.tex": "\\cite{p}",
+        "dir/sub.tex": "\\cite{s}",
+    }
+    assert analyze(files).cited_keys == {"p", "s"}
+
+
+def test_begin_document_inside_a_macro_definition_is_not_the_body_start() -> None:
+    files = {
+        "main.tex": (
+            "\\newcommand{\\bd}{\\begin{document}}\\newcommand{\\ed}{\\end{document}}"
+            "\\title{T}\\bd text \\cite{a} more text \\ed"
+        ),
+        "other.tex": "\\cite{b}",
+    }
+    result = analyze(files)
+    assert result.main_tex is None
+    assert result.cited_keys == {"a", "b"}
+
+
+def test_end_document_inside_a_macro_definition_does_not_end_the_body() -> None:
+    text = (
+        "\\begin{document}\\newcommand{\\ed}{\\end{document}}"
+        + "x" * 100
+        + "\\cite{a}"
+        + "y" * 100
+        + "\\end{document}"
+    )
+    position = analyze({"main.tex": text}).first_cite_position["a"]
+    assert 0.4 < position < 0.6
+
+
+def test_a_real_begin_document_after_macro_definitions_is_found() -> None:
+    files = {
+        "main.tex": (
+            "\\def\\bd{\\begin{document}}\\title{T}\\begin{document}\\cite{a}\\end{document}"
+        )
+    }
+    assert analyze(files).main_tex == "main.tex"
