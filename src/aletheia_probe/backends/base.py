@@ -107,6 +107,21 @@ def closest_edition(name: str, results: list[dict[str, Any]]) -> dict[str, Any]:
     return max(results, key=score)
 
 
+def issn_matches(query_input: QueryInput, match: dict[str, Any]) -> bool:
+    """Whether an ISSN of the query is an ISSN of the match.
+
+    Print and electronic ISSN are compared crosswise: a query may give the
+    eISSN in its first slot (as the ISSN field of a BibTeX entry often does)
+    while the source stores it as ``eissn``.
+    """
+    venue = query_input.normalized_venue
+    if venue is None:
+        return False
+    query_ids = {value for value in (venue.issn, venue.eissn) if value}
+    match_ids = {value for value in (match.get("issn"), match.get("eissn")) if value}
+    return not query_ids.isdisjoint(match_ids)
+
+
 class Backend(ABC):
     """Abstract base class for all journal assessment backends."""
 
@@ -250,10 +265,9 @@ class CachedBackend(Backend, FallbackStrategyMixin):
         """Calculate confidence based on match quality - exact matches only."""
         normalization = query_input.normalized_venue
         normalized_name = normalization.name if normalization else None
-        issn = normalization.issn if normalization else None
 
-        # High confidence for exact ISSN match
-        if issn and match.get("issn") == issn:
+        # High confidence for exact ISSN match (print or electronic)
+        if issn_matches(query_input, match):
             return calculate_base_confidence(MatchQuality.EXACT_ISSN)
 
         # High confidence for exact name match (case insensitive)

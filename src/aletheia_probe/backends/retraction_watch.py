@@ -23,7 +23,12 @@ from ..risk_calculator import (
 from ..updater.core import DataSource
 from ..updater.sources.retraction_watch import RetractionWatchSource
 from ..utils.dead_code import code_is_used
-from .base import ApiBackendWithCache, get_backend_registry, select_first_match
+from .base import (
+    ApiBackendWithCache,
+    get_backend_registry,
+    issn_matches,
+    select_first_match,
+)
 from .fallback_mixin import FallbackStrategyMixin
 from .protocols import DataSyncCapable
 
@@ -531,11 +536,10 @@ class RetractionWatchBackend(
     ) -> float:
         """Calculate confidence based on match quality - exact matches only."""
         normalization = query_input.normalized_venue
-        issn = normalization.issn if normalization else None
         normalized_name = normalization.name if normalization else None
 
-        # High confidence for exact ISSN match
-        if issn and match.get("issn") == issn:
+        # High confidence for exact ISSN match (print or electronic)
+        if issn_matches(query_input, match):
             return calculate_base_confidence(MatchQuality.EXACT_ISSN)
 
         # High confidence for exact name match (case insensitive)
