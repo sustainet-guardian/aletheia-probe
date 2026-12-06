@@ -143,3 +143,69 @@ def test_cite_counts_count_commands_per_key() -> None:
     result = analyze(files)
     assert result.cite_counts == {"a": 3, "b": 2}
     assert set(result.cite_counts) == result.cited_keys
+
+
+def test_group_min_is_the_smallest_command_that_names_the_key() -> None:
+    text = "\\begin{document}\\cite{a,b,c}\\cite{a}\\citep[p.~3]{b,c}\\end{document}"
+    result = analyze({"main.tex": text})
+    assert result.cite_group_min == {"a": 1, "b": 2, "c": 2}
+
+
+def test_cite_commands_are_counted_by_name_without_star() -> None:
+    text = "\\begin{document}\\cite{a}\\citep*{b}\\citep{a}\\citet{c}\\end{document}"
+    result = analyze({"main.tex": text})
+    assert result.cite_commands == {"cite": 1, "citep": 2, "citet": 1}
+
+
+def test_cite_commands_count_commands_without_entry_keys() -> None:
+    result = analyze({"main.tex": "\\begin{document}\\cite{}\\cite{#1}\\end{document}"})
+    assert result.cite_commands == {"cite": 2}
+    assert result.cited_keys == set()
+
+
+def test_first_cite_position_follows_the_input_files_in_place() -> None:
+    files = {
+        "main.tex": "\\begin{document}\\cite{a}"
+        + "x" * 80
+        + "\\input{sec}\\cite{c}\\end{document}",
+        "sec.tex": "\\cite{b}",
+    }
+    result = analyze(files)
+    pos = result.first_cite_position
+    assert pos["a"] == 0.0
+    assert pos["a"] < pos["b"] < pos["c"] < 1.0
+
+
+def test_first_cite_position_counts_from_the_body() -> None:
+    preamble = "\\documentclass{article}" + "y" * 500
+    text = (
+        preamble + "\\begin{document}\\cite{a}" + "x" * 90 + "\\cite{b}\\end{document}"
+    )
+    result = analyze({"main.tex": text})
+    assert result.first_cite_position["a"] == 0.0
+    assert 0.9 < result.first_cite_position["b"] < 1.0
+
+
+def test_first_cite_section_is_the_heading_above_the_first_citation() -> None:
+    text = (
+        "\\begin{document}\\cite{a}\\section{Introduction}\\cite{b}"
+        "\\section*[Short]{Related\n  Work}\\subsection{Details}\\cite{c,b}"
+        "\\chapter{Results}\\cite{d}\\end{document}"
+    )
+    result = analyze({"main.tex": text})
+    assert result.first_cite_section == {
+        "a": None,
+        "b": "Introduction",
+        "c": "Related Work",
+        "d": "Results",
+    }
+
+
+def test_a_file_input_twice_is_read_once() -> None:
+    files = {
+        "main.tex": "\\begin{document}\\input{sec}\\input{sec}\\end{document}",
+        "sec.tex": "\\cite{a}",
+    }
+    result = analyze(files)
+    assert result.cite_counts == {"a": 1}
+    assert result.cite_commands == {"cite": 1}

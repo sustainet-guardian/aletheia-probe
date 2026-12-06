@@ -8,6 +8,9 @@ finds:
   - the citation keys of all files reachable from the main file via \\input and
     \\include (all .tex files if there is no main file), and for each key the
     number of citation commands that name it;
+  - for each key the smallest number of keys in a command that names it, the
+    position of its first citation in the text and the section heading above
+    that citation; and how often each citation command is used;
   - the \\nocite keys, and whether \\nocite{*} is used;
   - the raw and the plain title.
 
@@ -38,12 +41,18 @@ _CITE_COMMANDS = (
 # the key list. Formatting commands of bibliography styles (\citenamefont and
 # the like) are not citations and are not matched.
 _CITE_RE = re.compile(
-    rf"\\(?:{_CITE_COMMANDS})\*?(?:\s*\[[^\]]*\]){{0,2}}\s*\{{([^{{}}]*)\}}"
+    rf"\\({_CITE_COMMANDS})\*?(?:\s*\[[^\]]*\]){{0,2}}\s*\{{([^{{}}]*)\}}"
 )
 _NOCITE_RE = re.compile(r"\\nocite\s*\{([^{}]*)\}")
 _INPUT_RE = re.compile(r"\\(?:input|include|subfile)\s*\{([^{}]+)\}")
 _BEGIN_DOC = "\\begin{document}"
 _TITLE_START = re.compile(r"\\title\s*(?:\[[^\]]*\]\s*)?\{")
+_END_DOC = "\\end{document}"
+# \chapter and \section (with star and short title); \subsection is not a
+# section heading here.
+_SECTION_START = re.compile(r"\\(?:chapter|section)\*?\s*(?:\[[^\]]*\]\s*)?\{")
+# A heading is kept up to this length.
+MAX_HEADING_LENGTH = 200
 
 
 @dataclass
@@ -58,6 +67,17 @@ class TexAnalysis:
     # Number of citation commands that name the key. A key named twice in one
     # command counts once. \nocite is not counted.
     cite_counts: dict[str, int] = field(default_factory=dict)
+    # Smallest number of keys in a citation command that names the key
+    # (1: the key is cited alone at least once).
+    cite_group_min: dict[str, int] = field(default_factory=dict)
+    # Position of the first citation of the key in the document body
+    # (\begin{document} to \end{document}, \input files in place), 0 to 1.
+    first_cite_position: dict[str, float] = field(default_factory=dict)
+    # Heading of the \chapter or \section above the first citation, None
+    # before the first heading.
+    first_cite_section: dict[str, str | None] = field(default_factory=dict)
+    # Number of uses of each citation command name (without star).
+    cite_commands: dict[str, int] = field(default_factory=dict)
     nocite_keys: set[str] = field(default_factory=set)
     nocite_star: bool = False
     files_used: list[str] = field(default_factory=list)
@@ -157,6 +177,79 @@ def _resolve_input(name: str, members: list[str]) -> str | None:
     return _match_input(folded, members, fold=True)
 
 
+def _reading_text(tex: dict[str, str], start: list[str]) -> str:
+    """Join the files in reading order: each \\input is replaced by its file.
+
+    A file is inserted once, at its first \\input; later ones are left out.
+    """
+    inserted: set[str] = set()
+
+    def expand(name: str) -> str:
+        inserted.add(name)
+        text = tex[name]
+        parts: list[str] = []
+        last = 0
+        for match in _INPUT_RE.finditer(text):
+            target = _resolve_input(match.group(1), list(tex))
+            if target is None or target in inserted:
+                continue
+            parts.append(text[last : match.start()])
+            parts.append(expand(target))
+            last = match.end()
+        parts.append(text[last:])
+        return "".join(parts)
+
+    return "\n".join(expand(name) for name in start if name not in inserted)
+
+
+def _body_bounds(text: str) -> tuple[int, int]:
+    """Start and end of the document body, or of the whole text without one."""
+    begin = text.find(_BEGIN_DOC)
+    start = 0 if begin < 0 else begin + len(_BEGIN_DOC)
+    end = text.find(_END_DOC, start)
+    return start, len(text) if end < 0 else end
+
+
+def _headings(text: str) -> list[tuple[int, str]]:
+    """Positions and texts of the \\chapter and \\section headings."""
+    headings = []
+    for match in _SECTION_START.finditer(text):
+        argument = _brace_argument(text, match.end() - 1)
+        if argument is None:
+            continue
+        heading = " ".join(argument.split())[:MAX_HEADING_LENGTH]
+        headings.append((match.start(), heading))
+    return headings
+
+
+def _add_citation_details(result: TexAnalysis, text: str) -> None:
+    """Count the citation commands of the text and record where keys occur."""
+    start, end = _body_bounds(text)
+    length = max(end - start, 1)
+    headings = _headings(text)
+    heading_index = 0
+    heading: str | None = None
+    for match in _CITE_RE.finditer(text):
+        while (
+            heading_index < len(headings) and headings[heading_index][0] < match.start()
+        ):
+            heading = headings[heading_index][1]
+            heading_index += 1
+        name = match.group(1)
+        result.cite_commands[name] = result.cite_commands.get(name, 0) + 1
+        keys = _split_keys(match.group(2))
+        position = round(min(max((match.start() - start) / length, 0.0), 1.0), 4)
+        for key in keys:
+            result.cited_keys.add(key)
+            result.cite_counts[key] = result.cite_counts.get(key, 0) + 1
+            result.cite_group_min[key] = min(
+                result.cite_group_min.get(key, len(keys)), len(keys)
+            )
+            if key not in result.first_cite_position:
+                result.first_cite_position[key] = position
+                result.first_cite_section[key] = heading
+
+
 def analyze(files: dict[str, str]) -> TexAnalysis:
     """Analyze the LaTeX sources of one submission.
 
@@ -202,13 +295,9 @@ def analyze(files: dict[str, str]) -> TexAnalysis:
         files_used=sorted(seen),
     )
     result.title_plain = plain_title(result.title_raw)
+    _add_citation_details(result, _reading_text(tex, start))
     for name in seen:
         text = tex[name]
-        for match in _CITE_RE.finditer(text):
-            keys = _split_keys(match.group(1))
-            result.cited_keys |= keys
-            for key in keys:
-                result.cite_counts[key] = result.cite_counts.get(key, 0) + 1
         for match in _NOCITE_RE.finditer(text):
             keys = _split_keys(match.group(1))
             if "*" in keys:
