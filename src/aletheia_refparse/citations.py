@@ -50,6 +50,8 @@ _NOCITE_RE = re.compile(r"\\nocite\s*\{([^{}]*)\}")
 _INPUT_RE = re.compile(
     r"\\(?:input|include|subfile)(?![A-Za-z@])\*?\s*(?:\{([^{}]+)\}|(?<=\s)([^\s{}\\%$]+))"
 )
+# \import{dir/}{file} and \subimport{dir/}{file} of the import package.
+_IMPORT_RE = re.compile(r"\\(?:sub)?import\*?\s*\{([^{}]*)\}\s*\{([^{}]+)\}")
 _BEGIN_DOC = "\\begin{document}"
 _TITLE_START = re.compile(r"\\title\s*(?:\[[^\]]*\]\s*)?\{")
 _END_DOC = "\\end{document}"
@@ -167,9 +169,22 @@ def _match_input(candidates: set[str], members: list[str], fold: bool) -> str | 
     return None
 
 
-def _input_name(match: re.Match[str]) -> str:
-    """The file name of an \\input-like match, in braces or bare."""
-    return match.group(1) or match.group(2)
+def _includes(text: str) -> list[tuple[int, int, str]]:
+    """Start, end and file name of every include command, in text order.
+
+    Covers \\input, \\include and \\subfile (name in braces or bare) and the
+    \\import and \\subimport commands of the import package (directory and file).
+    """
+    found = []
+    for match in _INPUT_RE.finditer(text):
+        found.append((match.start(), match.end(), match.group(1) or match.group(2)))
+    for match in _IMPORT_RE.finditer(text):
+        directory = match.group(1).strip().removeprefix("./").strip("/")
+        name = match.group(2).strip().removeprefix("./")
+        found.append(
+            (match.start(), match.end(), f"{directory}/{name}" if directory else name)
+        )
+    return sorted(found)
 
 
 def _resolve_input(name: str, members: list[str]) -> str | None:
@@ -199,13 +214,13 @@ def _reading_text(tex: dict[str, str], start: list[str]) -> str:
         text = tex[name]
         parts: list[str] = []
         last = 0
-        for match in _INPUT_RE.finditer(text):
-            target = _resolve_input(_input_name(match), list(tex))
+        for begin, end, include in _includes(text):
+            target = _resolve_input(include, list(tex))
             if target is None or target in inserted:
                 continue
-            parts.append(text[last : match.start()])
+            parts.append(text[last:begin])
             parts.append(expand(target))
-            last = match.end()
+            last = end
         parts.append(text[last:])
         return "".join(parts)
 
@@ -292,8 +307,8 @@ def analyze(files: dict[str, str]) -> TexAnalysis:
         if name in seen or name not in tex:
             continue
         seen.append(name)
-        for match in reversed(list(_INPUT_RE.finditer(tex[name]))):
-            target = _resolve_input(_input_name(match), list(tex))
+        for _, _, include in reversed(_includes(tex[name])):
+            target = _resolve_input(include, list(tex))
             if target is not None:
                 stack.append(target)
 

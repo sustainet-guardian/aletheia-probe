@@ -251,3 +251,26 @@ def test_commands_that_only_start_with_input_or_include_are_no_includes() -> Non
         "x.tex": "\\cite{no3}",
     }
     assert analyze(files).cited_keys == set()
+
+
+def test_import_of_the_import_package_is_followed() -> None:
+    files = {
+        "main.tex": (
+            "\\title{T}\\begin{document}\\import{./sections/}{intro.tex}"
+            "\\import{sections/}{method}\\end{document}"
+        ),
+        "sections/intro.tex": "\\section{Intro}\\cite{a}",
+        "sections/method.tex": "\\section{Method}\\cite{b}",
+    }
+    result = analyze(files)
+    assert result.cited_keys == {"a", "b"}
+    assert result.first_cite_section == {"a": "Intro", "b": "Method"}
+
+
+def test_import_with_an_empty_directory_and_subimport() -> None:
+    files = {
+        "main.tex": "\\title{T}\\begin{document}\\import{}{part}\\subimport{dir}{sub}\\end{document}",
+        "part.tex": "\\cite{p}",
+        "dir/sub.tex": "\\cite{s}",
+    }
+    assert analyze(files).cited_keys == {"p", "s"}
