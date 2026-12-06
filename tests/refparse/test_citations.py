@@ -274,3 +274,37 @@ def test_import_with_an_empty_directory_and_subimport() -> None:
         "dir/sub.tex": "\\cite{s}",
     }
     assert analyze(files).cited_keys == {"p", "s"}
+
+
+def test_begin_document_inside_a_macro_definition_is_not_the_body_start() -> None:
+    files = {
+        "main.tex": (
+            "\\newcommand{\\bd}{\\begin{document}}\\newcommand{\\ed}{\\end{document}}"
+            "\\title{T}\\bd text \\cite{a} more text \\ed"
+        ),
+        "other.tex": "\\cite{b}",
+    }
+    result = analyze(files)
+    assert result.main_tex is None
+    assert result.cited_keys == {"a", "b"}
+
+
+def test_end_document_inside_a_macro_definition_does_not_end_the_body() -> None:
+    text = (
+        "\\begin{document}\\newcommand{\\ed}{\\end{document}}"
+        + "x" * 100
+        + "\\cite{a}"
+        + "y" * 100
+        + "\\end{document}"
+    )
+    position = analyze({"main.tex": text}).first_cite_position["a"]
+    assert 0.4 < position < 0.6
+
+
+def test_a_real_begin_document_after_macro_definitions_is_found() -> None:
+    files = {
+        "main.tex": (
+            "\\def\\bd{\\begin{document}}\\title{T}\\begin{document}\\cite{a}\\end{document}"
+        )
+    }
+    assert analyze(files).main_tex == "main.tex"

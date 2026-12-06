@@ -55,6 +55,13 @@ _IMPORT_RE = re.compile(r"\\(?:sub)?import\*?\s*\{([^{}]*)\}\s*\{([^{}]+)\}")
 _BEGIN_DOC = "\\begin{document}"
 _TITLE_START = re.compile(r"\\title\s*(?:\[[^\]]*\]\s*)?\{")
 _END_DOC = "\\end{document}"
+# The text just before a token ends with the start of a macro definition, so the
+# token is part of the definition (\newcommand{\bd}{\begin{document}}).
+_DEFINITION_START = re.compile(
+    r"(?:\\(?:re)?newcommand\*?\s*\{?\\[A-Za-z@]+\}?\s*(?:\[\d\]\s*)*\{"
+    r"|\\[gex]?def\s*\\[A-Za-z@]+\s*\{"
+    r"|\\let\s*\\[A-Za-z@]+\s*=?\s*)\s*$"
+)
 # \chapter and \section (with star and short title); \subsection is not a
 # section heading here.
 _SECTION_START = re.compile(r"\\(?:chapter|section)\*?\s*(?:\[[^\]]*\]\s*)?\{")
@@ -227,11 +234,21 @@ def _reading_text(tex: dict[str, str], start: list[str]) -> str:
     return "\n".join(expand(name) for name in start if name not in inserted)
 
 
+def find_outside_definition(text: str, token: str, start: int = 0) -> int:
+    """Index of the first token that is not inside a macro definition, or -1."""
+    index = text.find(token, start)
+    while index >= 0:
+        if _DEFINITION_START.search(text[max(0, index - 200) : index]) is None:
+            return index
+        index = text.find(token, index + 1)
+    return -1
+
+
 def _body_bounds(text: str) -> tuple[int, int]:
     """Start and end of the document body, or of the whole text without one."""
-    begin = text.find(_BEGIN_DOC)
+    begin = find_outside_definition(text, _BEGIN_DOC)
     start = 0 if begin < 0 else begin + len(_BEGIN_DOC)
-    end = text.find(_END_DOC, start)
+    end = find_outside_definition(text, _END_DOC, start)
     return start, len(text) if end < 0 else end
 
 
@@ -287,7 +304,11 @@ def analyze(files: dict[str, str]) -> TexAnalysis:
         for name, text in files.items()
         if name.lower().endswith(".tex")
     }
-    candidates = sorted(name for name, text in tex.items() if _BEGIN_DOC in text)
+    candidates = sorted(
+        name
+        for name, text in tex.items()
+        if find_outside_definition(text, _BEGIN_DOC) >= 0
+    )
     with_title = [name for name in candidates if raw_title(tex[name]) is not None]
     if len(candidates) == 1:
         main: str | None = candidates[0]
