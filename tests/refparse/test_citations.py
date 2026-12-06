@@ -308,3 +308,44 @@ def test_a_real_begin_document_after_macro_definitions_is_found() -> None:
         )
     }
     assert analyze(files).main_tex == "main.tex"
+
+
+def test_main_file_is_the_file_that_includes_the_template_with_begin_document() -> None:
+    files = {
+        "paper.tex": "\\documentclass{x}\\input{template}\\section{A}\\cite{a}\\end{document}",
+        "template.tex": "\\title{T}\\begin{document}",
+    }
+    result = analyze(files)
+    assert result.main_tex == "paper.tex"
+    assert result.main_tex_candidates == ["paper.tex"]
+    assert result.cited_keys == {"a"}
+    assert result.title_raw == "T"
+
+
+def test_main_file_candidates_fall_back_to_begin_document_files_in_a_cycle() -> None:
+    files = {
+        "a.tex": "\\input{b}\\begin{document}\\cite{x}",
+        "b.tex": "\\input{a}",
+    }
+    assert analyze(files).main_tex_candidates == ["a.tex"]
+
+
+def test_included_file_with_begin_document_is_not_a_candidate() -> None:
+    files = {
+        "main.tex": "\\title{T}\\begin{document}\\input{part}\\end{document}",
+        "part.tex": "\\begin{document}\\cite{a}",
+    }
+    assert analyze(files).main_tex_candidates == ["main.tex"]
+
+
+def test_label_in_a_heading_is_not_part_of_first_section() -> None:
+    text = "\\begin{document}\\section{Intro\\label{sec:i}}\\cite{a}\\end{document}"
+    assert analyze({"main.tex": text}).first_cite_section["a"] == "Intro"
+
+
+def test_standard_citation_commands_of_common_packages_are_counted() -> None:
+    text = (
+        "\\begin{document}\\onlinecite{a}\\shortcite{b}\\citeA{c}\\citen{d,e}"
+        "\\citetalias{f}\\citenamefont{g}\\end{document}"
+    )
+    assert analyze({"main.tex": text}).cited_keys == {"a", "b", "c", "d", "e"}

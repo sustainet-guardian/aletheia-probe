@@ -50,7 +50,7 @@ Every line has a `schema_version` field. The current value is `"5"`.
 | `source_member` | string | Name of the member file of the submission, e.g. `2601.23279.gz`, or `2601.00001.pdf` for a PDF-only member (the archive member is not gzipped) |
 | `source_member_sha256` | string | SHA-256 of the member file as it is in the archive |
 | `main_tex` | string or null | Main TeX file, or `null` |
-| `main_tex_candidates` | list of strings | All TeX files with `\begin{document}` |
+| `main_tex_candidates` | list of strings | TeX files that no other file includes and that reach a `\begin{document}`, in themselves or in an included file (the document start is often in an included template). If every file is included by another, the files with their own `\begin{document}`. |
 | `title_raw` | string or null | Title as written in the source |
 | `title_plain` | string or null | Title without LaTeX commands |
 | `flags` | object | `nocite_star`, `multi_begin_document`, `multi_bibtex`, `multi_bibitem` (booleans). All `false` if the member has no TeX sources. |
