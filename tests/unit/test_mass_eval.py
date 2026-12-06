@@ -438,3 +438,48 @@ async def test_file_completed_line_counts_only_its_own_file(
         assert f"entries_processed={size}," in line
         assert f"records_written={size}," in line
     assert state.processed_entries == 5
+
+
+def test_written_backend_results_can_be_read_back(tmp_path: Path) -> None:
+    """A backend result in a written record validates again as BackendResult."""
+    import json
+
+    from aletheia_probe.fallback_chain import FallbackStrategy, QueryFallbackChain
+    from aletheia_probe.models import BackendResult, BackendStatus
+
+    chain = QueryFallbackChain(strategies=[FallbackStrategy.ISSN])
+    chain.log_attempt(FallbackStrategy.ISSN, True)
+    result = BackendResult(
+        backend_name="scopus",
+        status=BackendStatus.FOUND,
+        confidence=0.9,
+        assessment=AssessmentType.LEGITIMATE,
+        response_time=0.1,
+        fallback_chain=chain,
+    )
+    entry = BibtexEntry(
+        key="k",
+        journal_name="Nature",
+        entry_type="article",
+        venue_type=VenueType.JOURNAL,
+    )
+    record = mass_eval._build_assess_record(
+        tmp_path / "a.bib",
+        entry,
+        0,
+        AssessmentResult(
+            input_query="Nature",
+            assessment=AssessmentType.LEGITIMATE,
+            confidence=0.9,
+            overall_score=0.9,
+            backend_results=[result],
+            reasoning=[],
+            processing_time=0.0,
+        ),
+        None,
+    )
+
+    (stored,) = json.loads(json.dumps(record, default=str))["backend_results"]
+    assert stored["successful_strategy"] == "issn"
+    assert stored["fallback_chain"]["attempts"][0]["strategy"] == "issn"
+    assert BackendResult.model_validate(stored) == result

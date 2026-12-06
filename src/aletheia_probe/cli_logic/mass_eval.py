@@ -610,7 +610,9 @@ def _build_assess_record(
         "predatory_votes": predatory_votes,
         "legitimate_votes": legitimate_votes,
         "predatory_list_hits": predatory_list_hits,
-        "backend_results": [result.model_dump() for result in backend_results],
+        "backend_results": [
+            result.model_dump(mode="json") for result in backend_results
+        ],
         "reasoning": assessment.reasoning,
         "doi_venue": (
             doi_venue.model_dump(include={"venue_name", "issns", "source"})
