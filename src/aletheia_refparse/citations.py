@@ -44,7 +44,12 @@ _CITE_RE = re.compile(
     rf"\\({_CITE_COMMANDS})\*?(?:\s*\[[^\]]*\]){{0,2}}\s*\{{([^{{}}]*)\}}"
 )
 _NOCITE_RE = re.compile(r"\\nocite\s*\{([^{}]*)\}")
-_INPUT_RE = re.compile(r"\\(?:input|include|subfile)\s*\{([^{}]+)\}")
+# \input, \include and \subfile with an optional star, and the name either in
+# braces or (as TeX allows) bare after white space. Commands that merely start
+# with these words (\includegraphics, \inputenc) are not matched.
+_INPUT_RE = re.compile(
+    r"\\(?:input|include|subfile)(?![A-Za-z@])\*?\s*(?:\{([^{}]+)\}|(?<=\s)([^\s{}\\%$]+))"
+)
 _BEGIN_DOC = "\\begin{document}"
 _TITLE_START = re.compile(r"\\title\s*(?:\[[^\]]*\]\s*)?\{")
 _END_DOC = "\\end{document}"
@@ -162,6 +167,11 @@ def _match_input(candidates: set[str], members: list[str], fold: bool) -> str | 
     return None
 
 
+def _input_name(match: re.Match[str]) -> str:
+    """The file name of an \\input-like match, in braces or bare."""
+    return match.group(1) or match.group(2)
+
+
 def _resolve_input(name: str, members: list[str]) -> str | None:
     """Find the member file that an \\input, \\include or \\subfile name refers to.
 
@@ -190,7 +200,7 @@ def _reading_text(tex: dict[str, str], start: list[str]) -> str:
         parts: list[str] = []
         last = 0
         for match in _INPUT_RE.finditer(text):
-            target = _resolve_input(match.group(1), list(tex))
+            target = _resolve_input(_input_name(match), list(tex))
             if target is None or target in inserted:
                 continue
             parts.append(text[last : match.start()])
@@ -283,7 +293,7 @@ def analyze(files: dict[str, str]) -> TexAnalysis:
             continue
         seen.append(name)
         for match in reversed(list(_INPUT_RE.finditer(tex[name]))):
-            target = _resolve_input(match.group(1), list(tex))
+            target = _resolve_input(_input_name(match), list(tex))
             if target is not None:
                 stack.append(target)
 

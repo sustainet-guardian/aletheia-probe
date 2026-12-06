@@ -209,3 +209,45 @@ def test_a_file_input_twice_is_read_once() -> None:
     result = analyze(files)
     assert result.cite_counts == {"a": 1}
     assert result.cite_commands == {"cite": 1}
+
+
+def test_include_with_star_is_followed_and_gives_the_heading() -> None:
+    files = {
+        "main.tex": "\\title{T}\\begin{document}\\include*{intro}\\end{document}",
+        "intro.tex": "\\section{Introduction}\\cite{k}",
+    }
+    result = analyze(files)
+    assert result.cited_keys == {"k"}
+    assert result.first_cite_section["k"] == "Introduction"
+
+
+def test_input_without_braces_is_followed() -> None:
+    files = {
+        "main.tex": "\\title{T}\\begin{document}\n\\input intro\n\\end{document}",
+        "intro.tex": "\\section{Intro}\\cite{k}",
+    }
+    result = analyze(files)
+    assert result.cited_keys == {"k"}
+    assert result.first_cite_section["k"] == "Intro"
+
+
+def test_input_without_braces_keeps_the_text_after_it_in_place() -> None:
+    files = {
+        "main.tex": "\\begin{document}\\input sec \\cite{c}\\end{document}",
+        "sec.tex": "\\cite{b}",
+    }
+    pos = analyze(files).first_cite_position
+    assert pos["b"] < pos["c"]
+
+
+def test_commands_that_only_start_with_input_or_include_are_no_includes() -> None:
+    files = {
+        "main.tex": (
+            "\\title{T}\\usepackage[utf8]{inputenc}\\begin{document}"
+            "\\includegraphics{fig} \\includeonly{part}\\inputencoding{x}\\end{document}"
+        ),
+        "fig.tex": "\\cite{no}",
+        "part.tex": "\\cite{no2}",
+        "x.tex": "\\cite{no3}",
+    }
+    assert analyze(files).cited_keys == set()
