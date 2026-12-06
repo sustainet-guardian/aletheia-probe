@@ -683,9 +683,9 @@ class ApiBackendWithCache(Backend):
     def _generate_cache_key(self, query_input: QueryInput) -> str:
         """Generate a cache key for the query (ApiQueryCapable protocol).
 
-        Creates a consistent MD5 hash based on query components for caching API results.
-        The cache key includes backend name, normalized name, ISSN, and DOI to ensure
-        proper cache isolation and lookup.
+        MD5 of the backend name and the whole query (``QueryInput.identity``):
+        a cached result is only reused for an equal query, whatever the
+        backend reads from it (both ISSN slots, aliases, the raw input).
 
         Args:
             query_input: Query input to generate cache key for
@@ -693,18 +693,7 @@ class ApiBackendWithCache(Backend):
         Returns:
             MD5 hash string used as cache key
         """
-        # Use normalized name and identifiers to create a consistent key
-        normalization = query_input.normalized_venue
-        normalized_name = normalization.name if normalization else ""
-        issn = normalization.issn if normalization else ""
-        input_identifiers = normalization.input_identifiers if normalization else {}
-        key_parts = [
-            self.get_name(),
-            normalized_name or "",
-            issn or "",
-            input_identifiers.get("doi", ""),
-        ]
-        key_string = "|".join(key_parts)
+        key_string = f"{self.get_name()}|{query_input.identity()}"
         return hashlib.md5(key_string.encode(), usedforsecurity=False).hexdigest()  # nosec B324 - MD5 used for cache key, not security
 
 

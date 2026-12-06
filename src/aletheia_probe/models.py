@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Core data models for the journal assessment tool."""
 
+import json
 from datetime import datetime
 from enum import Enum
 from typing import Any
@@ -106,6 +107,17 @@ class QueryInput(BaseModel):
         description="Venue of the cited article according to its DOI; its "
         "ISSNs are part of the input identifiers",
     )
+
+    def identity(self) -> str:
+        """Everything of the query that can change an assessment, as canonical JSON.
+
+        Equal strings mean equal queries, so a result may be shared or cached
+        under it. Includes the order of the ISSN slots and the venue of the
+        DOI; leaves out the DOI of that venue lookup and its source, which no
+        backend reads (they would make every cited work its own key).
+        """
+        data = self.model_dump(mode="json", exclude={"doi_venue": {"doi", "source"}})
+        return json.dumps(data, sort_keys=True, ensure_ascii=False)
 
 
 class BackendResult(BaseModel):
