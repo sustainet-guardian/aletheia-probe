@@ -36,10 +36,13 @@ _CITE_COMMANDS = (
     "|textcite|Textcite|textcites|parencite|Parencite|parencites"
     "|autocite|Autocite|autocites|footcite|footcites|supercite|fullcite"
     "|smartcite|Smartcite"
+    # revtex, AAAI/ACL styles, apacite and the cite package
+    "|onlinecite|shortcite|shortcites|citeA|citeNP|citeN|citen"
 )
 # Citation commands with an optional star and up to two optional arguments before
 # the key list. Formatting commands of bibliography styles (\citenamefont and
-# the like) are not citations and are not matched.
+# the like) and \\citetalias (its argument is an alias, not a key) are not
+# citations and are not matched.
 _CITE_RE = re.compile(
     rf"\\({_CITE_COMMANDS})\*?(?:\s*\[[^\]]*\]){{0,2}}\s*\{{([^{{}}]*)\}}"
 )
@@ -64,6 +67,7 @@ _DEFINITION_START = re.compile(
 )
 # \chapter and \section (with star and short title); \subsection is not a
 # section heading here.
+_LABEL = re.compile(r"\\label\s*\{[^{}]*\}")
 _SECTION_START = re.compile(r"\\(?:chapter|section)\*?\s*(?:\[[^\]]*\]\s*)?\{")
 # A heading is kept up to this length.
 MAX_HEADING_LENGTH = 200
@@ -259,7 +263,7 @@ def _headings(text: str) -> list[tuple[int, str]]:
         argument = _brace_argument(text, match.end() - 1)
         if argument is None:
             continue
-        heading = " ".join(argument.split())[:MAX_HEADING_LENGTH]
+        heading = " ".join(_LABEL.sub(" ", argument).split())[:MAX_HEADING_LENGTH]
         headings.append((match.start(), heading))
     return headings
 
@@ -292,6 +296,55 @@ def _add_citation_details(result: TexAnalysis, text: str) -> None:
                 result.first_cite_section[key] = heading
 
 
+def _children(tex: dict[str, str], name: str) -> set[str]:
+    """The files that file `name` includes."""
+    members = list(tex)
+    targets = (_resolve_input(i, members) for _, _, i in _includes(tex[name]))
+    return {t for t in targets if t is not None and t != name}
+
+
+def _main_candidates(tex: dict[str, str]) -> list[str]:
+    """Files that can be the main file of the submission.
+
+    A candidate is a file that no other file includes and that reaches a
+    \\begin{document}, in itself or in an included file. The `\\begin{document}`
+    is often in an included template file, so the file that holds it is not the
+    main file then. If every file is included by another (a cycle), the files
+    with their own `\\begin{document}` are the candidates.
+    """
+    children = {name: _children(tex, name) for name in tex}
+    included = set().union(*children.values()) if children else set()
+    roots = sorted(name for name in tex if name not in included)
+
+    def reaches(name: str) -> bool:
+        seen: set[str] = set()
+        stack = [name]
+        while stack:
+            current = stack.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            if find_outside_definition(tex[current], _BEGIN_DOC) >= 0:
+                return True
+            stack.extend(children[current])
+        return False
+
+    if not roots:
+        return sorted(
+            name
+            for name, text in tex.items()
+            if find_outside_definition(text, _BEGIN_DOC) >= 0
+        )
+    return [name for name in roots if reaches(name)]
+
+
+def _title_of(tex: dict[str, str], main: str | None) -> str | None:
+    """Raw title of the main file, also when it comes from an included file."""
+    if main is None:
+        return None
+    return raw_title(tex[main]) or raw_title(_reading_text(tex, [main]))
+
+
 def analyze(files: dict[str, str]) -> TexAnalysis:
     """Analyze the LaTeX sources of one submission.
 
@@ -304,12 +357,10 @@ def analyze(files: dict[str, str]) -> TexAnalysis:
         for name, text in files.items()
         if name.lower().endswith(".tex")
     }
-    candidates = sorted(
-        name
-        for name, text in tex.items()
-        if find_outside_definition(text, _BEGIN_DOC) >= 0
-    )
-    with_title = [name for name in candidates if raw_title(tex[name]) is not None]
+    candidates = _main_candidates(tex)
+    with_title = [
+        name for name in candidates if raw_title(_reading_text(tex, [name])) is not None
+    ]
     if len(candidates) == 1:
         main: str | None = candidates[0]
     elif len(with_title) == 1:
@@ -336,7 +387,7 @@ def analyze(files: dict[str, str]) -> TexAnalysis:
     result = TexAnalysis(
         main_tex=main,
         main_tex_candidates=candidates,
-        title_raw=raw_title(tex[main]) if main is not None else None,
+        title_raw=_title_of(tex, main),
         title_plain=None,
         files_used=sorted(seen),
     )
