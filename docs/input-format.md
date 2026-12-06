@@ -64,6 +64,14 @@ Every line has a `schema_version` field. The current value is `"5"`.
 | `member_class` | string | `tex`, `pdf_only`, `unreadable` or `no_sources` |
 | `error` | string or null | Read error of the member, or `null`. Always present. |
 
+`skipped_bbl_bibtex` is in every line (an empty list if there is none) and explains a
+`.bbl` file that is missing from `files`. A
+`.bbl` file is a BibTeX copy when its text starts with `@` and the submission
+also has a `.bib` file. The entries of the `.bib` file are read instead, so
+the copy is not read again. A `.bbl` file that starts with `@` in a submission
+without a `.bib` file is read as a BibTeX file, with kind `bib`, and is listed
+in `files`.
+
 ## `entries.jsonl`
 
 | Field | Type | Meaning |
