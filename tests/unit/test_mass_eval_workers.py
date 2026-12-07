@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from aletheia_probe import paths
 from aletheia_probe.cli_logic import mass_eval
 
 
@@ -88,6 +89,10 @@ async def test_workers_write_every_record_once_and_merge_the_state(
     assert state["processed_entries"] == 18
     assert state["written_records"] == 18
     assert state["file_progress"]["u0"]["next_entry_index"] == 3
+    # Each worker writes its own log file next to the main one.
+    worker_logs = {p.name for p in paths.log_dir().glob("aletheia-probe.worker*.log")}
+    assert worker_logs
+    assert worker_logs <= {f"aletheia-probe.worker{n}.log" for n in (1, 2, 3)}
 
 
 @pytest.mark.asyncio

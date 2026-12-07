@@ -236,7 +236,8 @@ with `--max-concurrency` entries; `--max-parallel-files` then has no effect.
 The main process keeps the state file, so `--resume` works as before; a file
 that was interrupted in a worker starts again from its last saved progress, and
 its records already written are not written twice. The results do not depend on
-the number of workers.
+the number of workers. Each worker writes its own log file,
+`aletheia-probe.worker<N>.log` next to `aletheia-probe.log`.
 
 ```bash
 aletheia-probe --log-level info json --mode assess --workers 16 \

@@ -18,6 +18,7 @@ from aletheia_probe.logging_config import (
     STATUS_LOGGER_NAME,
     describe_exception,
     get_detail_logger,
+    get_log_level,
     get_status_logger,
     setup_logging,
     shutdown_logging,
@@ -185,6 +186,15 @@ class TestSetupLogging:
         content = (temp_log_dir / "aletheia-probe.log").read_text()
         assert "info message that must appear" in content
         assert "debug message that must not appear" not in content
+
+    def test_log_name_and_level_are_kept(self, temp_log_dir) -> None:
+        """A worker's log file name is used; the level is remembered for workers."""
+        setup_logging(temp_log_dir, level="info", log_name="aletheia-probe.worker2.log")
+
+        assert get_log_level() == "info"
+        assert _listener_file_handler().baseFilename == str(
+            temp_log_dir / "aletheia-probe.worker2.log"
+        )
 
     def test_invalid_log_level_raises(self, temp_log_dir) -> None:
         """An unknown level name is rejected."""

@@ -25,11 +25,10 @@ from ..dispatcher import query_dispatcher
 from ..doi_venues import DoiVenueResolver, apply_doi_venue, normalize_doi
 from ..enums import AssessmentType
 from ..logging_config import (
-    forward_worker_logs,
     get_detail_logger,
     get_log_level,
     get_status_logger,
-    setup_worker_logging,
+    setup_logging,
 )
 from ..models import (
     AssessmentResult,
@@ -1455,12 +1454,21 @@ _WORKER: dict[str, Any] = {}
 def _worker_init(
     source: UnitSource,
     settings: dict[str, Any],
-    log_queue: Any,
-    log_level: int,
+    worker_counter: Any,
+    log_level: str,
     config_path: Path | None,
 ) -> None:
-    """Set up a worker process: logging, configuration, event loop, dedupe caches."""
-    setup_worker_logging(log_queue, log_level)
+    """Set up a worker process: logging, configuration, event loop, dedupe caches.
+
+    Each worker writes its own log file, ``aletheia-probe.worker<N>.log`` next
+    to the main log file (N counts the workers from 1), rotated like it.
+    Sending the records to the main process instead would cost more CPU time
+    than the assessment itself.
+    """
+    with worker_counter.get_lock():
+        worker_counter.value += 1
+        worker_number = worker_counter.value
+    setup_logging(level=log_level, log_name=f"aletheia-probe.worker{worker_number}.log")
     if config_path is not None:
         get_config_manager(config_path, force_reload=True)
     query_dispatcher.set_cache_ttl_hours_override(settings["cache_ttl_hours"])
@@ -1586,56 +1594,51 @@ async def _run_units_in_workers(
     """Process the pending units in ``workers`` processes; the parent keeps the state."""
     status_logger = get_status_logger()
     context = multiprocessing.get_context("spawn")
-    log_queue = context.Queue()
-    log_forwarder = forward_worker_logs(log_queue)
+    worker_counter = context.Value("i", 0)
     config_path = get_config_manager().config_path
     total = len(pending_units)
     loop = asyncio.get_running_loop()
-    try:
-        with ProcessPoolExecutor(
-            max_workers=workers,
-            mp_context=context,
-            initializer=_worker_init,
-            initargs=(
-                source,
-                settings,
-                log_queue,
-                get_log_level(),
-                config_path,
-            ),
-        ) as pool:
+    with ProcessPoolExecutor(
+        max_workers=workers,
+        mp_context=context,
+        initializer=_worker_init,
+        initargs=(
+            source,
+            settings,
+            worker_counter,
+            get_log_level(),
+            config_path,
+        ),
+    ) as pool:
 
-            async def _unit(index: int, unit_key: str) -> None:
-                async with files_lock:
-                    progress = state.file_progress.get(unit_key)
-                    progress = dict(progress) if progress is not None else None
-                try:
-                    result = await loop.run_in_executor(
-                        pool, _worker_process_unit, unit_key, progress, index, total
-                    )
-                except Exception as e:
-                    # The worker process itself failed (e.g. it was killed).
-                    status_logger.error(f"Failed processing {unit_key}: {e}")
-                    result = {
-                        "unit_key": unit_key,
-                        "error": str(e) or type(e).__name__,
-                        "completed": False,
-                        "progress": None,
-                        "processed_entries": 0,
-                        "written_records": 0,
-                        "retry_count": 0,
-                        "collect_cache_hits": 0,
-                    }
-                async with files_lock:
-                    _merge_unit_result(state, result)
-                    await _checkpoint_state_async(state)
+        async def _unit(index: int, unit_key: str) -> None:
+            async with files_lock:
+                progress = state.file_progress.get(unit_key)
+                progress = dict(progress) if progress is not None else None
+            try:
+                result = await loop.run_in_executor(
+                    pool, _worker_process_unit, unit_key, progress, index, total
+                )
+            except Exception as e:
+                # The worker process itself failed (e.g. it was killed).
+                status_logger.error(f"Failed processing {unit_key}: {e}")
+                result = {
+                    "unit_key": unit_key,
+                    "error": str(e) or type(e).__name__,
+                    "completed": False,
+                    "progress": None,
+                    "processed_entries": 0,
+                    "written_records": 0,
+                    "retry_count": 0,
+                    "collect_cache_hits": 0,
+                }
+            async with files_lock:
+                _merge_unit_result(state, result)
+                await _checkpoint_state_async(state)
 
-            await asyncio.gather(
-                *[_unit(index, key) for index, key in enumerate(pending_units, start=1)]
-            )
-    finally:
-        log_forwarder.stop()
-        log_queue.close()
+        await asyncio.gather(
+            *[_unit(index, key) for index, key in enumerate(pending_units, start=1)]
+        )
 
 
 async def run_mass_eval(

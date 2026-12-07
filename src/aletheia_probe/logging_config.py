@@ -15,7 +15,6 @@ import queue
 import sys
 import threading
 from pathlib import Path
-from typing import Any
 
 from . import paths
 
@@ -31,6 +30,9 @@ LOG_LEVELS: dict[str, int] = {
     "warning": logging.WARNING,
 }
 DEFAULT_LOG_LEVEL = "debug"
+
+# Level name of the last setup_logging() call (passed on to worker processes).
+_current_level = DEFAULT_LOG_LEVEL
 
 # Number of previous runs whose log files are kept next to the current one
 # (aletheia-probe.log.1 is the previous run, .2 the one before, ...).
@@ -81,7 +83,9 @@ class FlushingStreamHandler(logging.StreamHandler):  # type: ignore[type-arg]
 
 
 def setup_logging(
-    log_dir: Path | None = None, level: str = DEFAULT_LOG_LEVEL
+    log_dir: Path | None = None,
+    level: str = DEFAULT_LOG_LEVEL,
+    log_name: str = "aletheia-probe.log",
 ) -> tuple[logging.Logger, logging.Logger]:
     """Configure dual logging system with detail and status loggers.
 
@@ -106,11 +110,13 @@ def setup_logging(
         level: Lowest level written to the log file, a key of ``LOG_LEVELS``.
             Messages below it are dropped before a log record is built.
             The console output of the status logger is not affected.
+        log_name: Name of the log file; worker processes of a mass evaluation
+            write their own file (``aletheia-probe.worker<N>.log``).
 
     Returns:
         Tuple of (detail_logger, status_logger)
     """
-    global _listener
+    global _listener, _current_level
 
     try:
         file_level = LOG_LEVELS[level]
@@ -123,7 +129,8 @@ def setup_logging(
         log_dir = paths.log_dir()
 
     log_dir.mkdir(parents=True, exist_ok=True)
-    log_file = log_dir / "aletheia-probe.log"
+    log_file = log_dir / log_name
+    _current_level = level
 
     # Retire the listener from a previous setup_logging() call, flushing its
     # pending records, so neither its thread nor its file handle leaks.
@@ -211,69 +218,9 @@ def setup_logging(
     return detail_logger, status_logger
 
 
-def get_log_level() -> int:
-    """Return the level of the root logger, i.e. the lowest level written to the log file."""
-    return logging.getLogger().getEffectiveLevel()
-
-
-def setup_worker_logging(log_queue: Any, level: int) -> None:
-    """Configure logging in a worker process of a mass evaluation run.
-
-    The worker writes no log file of its own: its records go through
-    ``log_queue`` (a multiprocessing queue) to the parent process, which
-    writes them to its log file (see ``forward_worker_logs``). The status
-    logger also writes to the console, as in the parent.
-
-    Args:
-        log_queue: Queue whose records the parent forwards to its log file
-        level: Lowest level sent to the log file (the parent's root level)
-    """
-    queue_handler = logging.handlers.QueueHandler(log_queue)
-
-    root_logger = logging.getLogger()
-    root_logger.setLevel(level)
-    for handler in root_logger.handlers[:]:
-        handler.close()
-    root_logger.handlers.clear()
-
-    detail_logger = logging.getLogger(DETAIL_LOGGER_NAME)
-    detail_logger.setLevel(level)
-    detail_logger.handlers.clear()
-    detail_logger.addHandler(queue_handler)
-    detail_logger.propagate = False
-
-    console_handler = FlushingStreamHandler(sys.stderr)
-    console_handler.setLevel(logging.INFO)
-    console_handler.setFormatter(
-        logging.Formatter("%(asctime)s %(message)s", datefmt="%H:%M:%S")
-    )
-    status_logger = logging.getLogger(STATUS_LOGGER_NAME)
-    status_logger.setLevel(logging.INFO)
-    status_logger.handlers.clear()
-    status_logger.addHandler(console_handler)
-    status_logger.addHandler(queue_handler)
-    status_logger.propagate = False
-
-
-def forward_worker_logs(log_queue: Any) -> logging.handlers.QueueListener:
-    """Write the records that worker processes put on ``log_queue`` to the log file.
-
-    Uses the file handler of the current ``setup_logging`` listener. The
-    caller stops the returned listener once the workers have ended.
-
-    Args:
-        log_queue: Queue the workers' ``setup_worker_logging`` writes to
-
-    Returns:
-        The started listener
-    """
-    with _listener_lock:
-        handlers = list(_listener.handlers) if _listener is not None else []
-    listener = logging.handlers.QueueListener(
-        log_queue, *handlers, respect_handler_level=True
-    )
-    listener.start()
-    return listener
+def get_log_level() -> str:
+    """Return the level name the log file is written at (``--log-level``)."""
+    return _current_level
 
 
 def describe_exception(exc: BaseException) -> str:
