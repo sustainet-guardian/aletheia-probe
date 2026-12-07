@@ -37,6 +37,9 @@ from .error_handling import handle_cli_exception
 
 STATE_VERSION = 2
 CHECKPOINT_INTERVAL_SECONDS = 120
+# Output records are buffered and written in batches; this many pending
+# records are written without waiting for the next checkpoint.
+RECORD_FLUSH_THRESHOLD = 1000
 RETRY_INITIAL_SECONDS = 15.0
 RETRY_MAX_SECONDS = 600.0
 # Consecutive TIMEOUTs from one backend after which its failures are treated
@@ -290,6 +293,22 @@ class MassEvalState:
         self.collect_cache_hits: int = 0
         # Runtime-only: not persisted to disk
         self._last_checkpoint_time: float = 0.0
+        # Output records not yet written, per output file (see _queue_record).
+        self._pending_records: dict[Path, list[dict[str, Any]]] = {}
+        self._pending_count: int = 0
+        self._io_lock: asyncio.Lock | None = None
+
+    def take_pending_records(self) -> dict[Path, list[dict[str, Any]]]:
+        """Remove and return the buffered output records."""
+        pending, self._pending_records = self._pending_records, {}
+        self._pending_count = 0
+        return pending
+
+    def io_lock(self) -> asyncio.Lock:
+        """Lock that serializes record and checkpoint writes (created in the loop)."""
+        if self._io_lock is None:
+            self._io_lock = asyncio.Lock()
+        return self._io_lock
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize state to dictionary."""
@@ -381,27 +400,73 @@ def _checkpoint_state(state: MassEvalState, *, force: bool = False) -> None:
     state._last_checkpoint_time = now
 
 
+def _queue_record(
+    state: MassEvalState, output_file: Path, record: dict[str, Any]
+) -> None:
+    """Buffer one output record; written by the next flush or checkpoint.
+
+    Must be called in the same step (no await in between) as the state update
+    that marks the entry as processed: every checkpoint writes the buffered
+    records before the state, so a checkpoint never marks an entry as done
+    whose record is not on disk.
+    """
+    state._pending_records.setdefault(output_file, []).append(record)
+    state._pending_count += 1
+
+
+def _write_records(pending: dict[Path, list[dict[str, Any]]]) -> None:
+    """Append buffered records, one write per output file (I/O only, thread-safe)."""
+    for output_file, records in pending.items():
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(output_file, "a", encoding="utf-8") as f:
+            f.write("".join(json.dumps(r, default=str) + "\n" for r in records))
+
+
+def _write_records_and_checkpoint(
+    pending: dict[Path, list[dict[str, Any]]],
+    payload: dict[str, Any] | None,
+    state_path: Path,
+) -> None:
+    """Write the records first, then the checkpoint (if any)."""
+    _write_records(pending)
+    if payload is not None:
+        _write_checkpoint_payload(payload, state_path)
+
+
 async def _checkpoint_state_async(state: MassEvalState, *, force: bool = False) -> None:
-    """Checkpoint state without blocking the event loop on CephFS write latency.
+    """Write buffered records and checkpoint state without blocking the event loop.
 
     The event loop thread must not perform synchronous file I/O: a slow CephFS
     write (5–120 s is realistic under contention) would prevent asyncio.wait_for
     timers from firing, causing spurious backend timeouts even when the actual
     DB queries complete in milliseconds.
 
-    The snapshot (to_dict) is taken here in the event loop before dispatching to a
-    thread.  Because to_dict() contains no awaits, the event loop cannot interleave
-    any other coroutine while the snapshot is being built, so the state containers
-    (file_progress, completed_files, failed_files) cannot be mutated concurrently.
-    Only the I/O is offloaded to the thread.
+    The snapshot (to_dict) and the buffered records are taken here in the event
+    loop before dispatching to a thread.  Because this step contains no awaits,
+    no other coroutine can mutate the state in between, so the snapshot marks as
+    processed exactly the entries whose records are in the batch or already
+    written.  The I/O lock keeps the batches in order: records reach the disk
+    before any checkpoint that counts them, and an older checkpoint never
+    replaces a newer one.
+
+    Between checkpoints (throttled to CHECKPOINT_INTERVAL_SECONDS) the records
+    are written once RECORD_FLUSH_THRESHOLD of them are pending.
     """
     now = time.monotonic()
-    if not force and (now - state._last_checkpoint_time) < CHECKPOINT_INTERVAL_SECONDS:
+    due = force or (now - state._last_checkpoint_time) >= CHECKPOINT_INTERVAL_SECONDS
+    if not due and state._pending_count < RECORD_FLUSH_THRESHOLD:
         return
-    state.updated_at = _utc_now()
-    payload = state.to_dict()
-    await asyncio.to_thread(_write_checkpoint_payload, payload, state.state_path)
-    state._last_checkpoint_time = now
+    async with state.io_lock():
+        payload: dict[str, Any] | None = None
+        if due:
+            state.updated_at = _utc_now()
+            payload = state.to_dict()
+        pending = state.take_pending_records()
+        await asyncio.to_thread(
+            _write_records_and_checkpoint, pending, payload, state.state_path
+        )
+        if due:
+            state._last_checkpoint_time = now
 
 
 def _load_or_init_state(
@@ -840,13 +905,6 @@ async def _sleep(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
-def _append_jsonl_record(output_file: Path, record: dict[str, Any]) -> None:
-    """Append a single JSON record as one line."""
-    output_file.parent.mkdir(parents=True, exist_ok=True)
-    with open(output_file, "a", encoding="utf-8") as f:
-        f.write(json.dumps(record, default=str) + "\n")
-
-
 def _load_existing_record_ids(output_file: Path) -> set[str]:
     """Load existing record IDs from JSONL file for duplicate suppression."""
     if not output_file.exists():
@@ -1065,7 +1123,7 @@ async def _process_single_file(
         status_logger.warning(f"Skipping entry '{entry.key}' in {file_path}: {e}")
         async with state_lock:
             if record_id not in existing_record_ids:
-                await asyncio.to_thread(_append_jsonl_record, output_file, record)
+                _queue_record(state, output_file, record)
                 existing_record_ids.add(record_id)
                 state.written_records += 1
                 file_counts["written"] += 1
@@ -1097,9 +1155,7 @@ async def _process_single_file(
                 record_id = str(record["record_id"])
                 async with state_lock:
                     if record_id not in existing_record_ids:
-                        await asyncio.to_thread(
-                            _append_jsonl_record, output_file, record
-                        )
+                        _queue_record(state, output_file, record)
                         existing_record_ids.add(record_id)
                         state.written_records += 1
                         file_counts["written"] += 1
@@ -1262,7 +1318,7 @@ async def _process_single_file(
 
             async with state_lock:
                 if record_id not in existing_record_ids:
-                    await asyncio.to_thread(_append_jsonl_record, output_file, record)
+                    _queue_record(state, output_file, record)
                     existing_record_ids.add(record_id)
                     state.written_records += 1
                     file_counts["written"] += 1

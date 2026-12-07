@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Tests for mass evaluation workflow helpers."""
 
+import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
@@ -531,3 +533,82 @@ def test_written_backend_results_can_be_read_back(tmp_path: Path) -> None:
     assert stored["successful_strategy"] == "issn"
     assert stored["fallback_chain"]["attempts"][0]["strategy"] == "issn"
     assert BackendResult.model_validate(stored) == result
+
+
+def _state_with_records(
+    tmp_path: Path, count: int
+) -> tuple[mass_eval.MassEvalState, Path]:
+    state = mass_eval.MassEvalState(
+        state_path=tmp_path / "state.json", mode="assess", input_path=tmp_path
+    )
+    output_file = tmp_path / "out" / "a.jsonl"
+    for i in range(count):
+        mass_eval._queue_record(state, output_file, {"record_id": f"r{i}"})
+    return state, output_file
+
+
+def _record_ids(output_file: Path) -> list[str]:
+    if not output_file.exists():
+        return []
+    return [
+        json.loads(line)["record_id"]
+        for line in output_file.read_text(encoding="utf-8").splitlines()
+    ]
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_writes_buffered_records_before_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A checkpoint never reaches the disk before the records it counts."""
+    state, output_file = _state_with_records(tmp_path, 3)
+    seen_at_checkpoint: list[list[str]] = []
+    write_payload = mass_eval._write_checkpoint_payload
+
+    def _spy(payload: dict[str, Any], state_path: Path) -> None:
+        seen_at_checkpoint.append(_record_ids(output_file))
+        write_payload(payload, state_path)
+
+    monkeypatch.setattr(mass_eval, "_write_checkpoint_payload", _spy)
+
+    await mass_eval._checkpoint_state_async(state, force=True)
+
+    assert seen_at_checkpoint == [["r0", "r1", "r2"]]
+    assert state.state_path.exists()
+    assert state.take_pending_records() == {}
+
+
+@pytest.mark.asyncio
+async def test_records_are_flushed_at_threshold_without_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Between checkpoints the records are written in batches of the threshold."""
+    monkeypatch.setattr(mass_eval, "RECORD_FLUSH_THRESHOLD", 4)
+    state, output_file = _state_with_records(tmp_path, 3)
+    state._last_checkpoint_time = mass_eval.time.monotonic()
+
+    await mass_eval._checkpoint_state_async(state)
+    assert _record_ids(output_file) == []
+
+    mass_eval._queue_record(state, output_file, {"record_id": "r3"})
+    await mass_eval._checkpoint_state_async(state)
+
+    assert _record_ids(output_file) == ["r0", "r1", "r2", "r3"]
+    assert not state.state_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_checkpoints_keep_the_newest_state(tmp_path: Path) -> None:
+    """Checkpoints written concurrently reach the disk in the order they were taken."""
+    state, output_file = _state_with_records(tmp_path, 0)
+
+    async def _process(i: int) -> None:
+        mass_eval._queue_record(state, output_file, {"record_id": f"r{i}"})
+        state.processed_entries += 1
+        await mass_eval._checkpoint_state_async(state, force=True)
+
+    await asyncio.gather(*[_process(i) for i in range(20)])
+
+    saved = json.loads(state.state_path.read_text(encoding="utf-8"))
+    assert saved["processed_entries"] == 20
+    assert sorted(_record_ids(output_file)) == sorted(f"r{i}" for i in range(20))
