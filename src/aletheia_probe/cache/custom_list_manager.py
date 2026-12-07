@@ -145,7 +145,7 @@ class CustomListManager(CacheBase):
                 """
                 SELECT list_name, file_path, list_type, enabled, created_at, updated_at
                 FROM custom_lists
-                WHERE enabled = TRUE
+                WHERE enabled = 1
                 ORDER BY created_at ASC
                 """,
             )

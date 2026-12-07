@@ -85,8 +85,8 @@ class JournalCache(CacheBase):
         url_cursor = conn.execute(
             f"""
             SELECT journal_id, url FROM journal_urls
-            WHERE journal_id IN ({placeholders}) AND is_active = TRUE
-            ORDER BY journal_id, first_seen_at
+            WHERE journal_id IN ({placeholders}) AND is_active = 1
+            ORDER BY journal_id, first_seen_at, url
         """,  # nosec B608
             journal_ids,
         )
@@ -96,6 +96,38 @@ class JournalCache(CacheBase):
             urls_by_journal.setdefault(journal_id, []).append(url)
 
         return urls_by_journal
+
+    def _batch_fetch_names(
+        self, conn: sqlite3.Connection, journal_ids: list[int]
+    ) -> dict[int, tuple[str, str]]:
+        """Return the names and name keys of journals, comma-joined and sorted.
+
+        Sorted so that the result does not depend on the query plan or on the
+        database backend.
+        """
+        if not journal_ids:
+            return {}
+        placeholders = ",".join("?" * len(journal_ids))
+        rows = conn.execute(
+            f"""
+            SELECT journal_id, name, venue_key FROM journal_names
+            WHERE journal_id IN ({placeholders})
+        """,  # nosec B608
+            journal_ids,
+        ).fetchall()
+        names: dict[int, set[str]] = {}
+        keys: dict[int, set[str]] = {}
+        for journal_id, name, key in rows:
+            names.setdefault(journal_id, set()).add(name)
+            if key is not None:
+                keys.setdefault(journal_id, set()).add(key)
+        return {
+            journal_id: (
+                ",".join(sorted(names.get(journal_id, ()))),
+                ",".join(sorted(keys.get(journal_id, ()))),
+            )
+            for journal_id in names
+        }
 
     def search_journals_by_name(
         self,
@@ -151,8 +183,9 @@ class JournalCache(CacheBase):
         if not key:
             return []
         results = self._search_journals_where(
-            "(j.venue_key = ? OR j.id IN "
-            "(SELECT journal_id FROM journal_names WHERE venue_key = ?))",
+            # UNION rather than OR: PostgreSQL uses both key indexes only so
+            "j.id IN (SELECT id FROM journals WHERE venue_key = ? "
+            "UNION SELECT journal_id FROM journal_names WHERE venue_key = ?)",
             (key, key),
             source_name,
             assessment,
@@ -219,19 +252,16 @@ class JournalCache(CacheBase):
         with self.get_connection_with_row_factory() as conn:
             # condition is one of the fixed SQL fragments above, never user input
             query = f"""
-                SELECT DISTINCT j.*,
+                SELECT j.*,
                        sa.assessment as list_type,
-                       sa.confidence as assessment_confidence,
-                       GROUP_CONCAT(DISTINCT jn.name) as all_names,
-                       GROUP_CONCAT(DISTINCT jn.venue_key) as name_keys
+                       sa.confidence as assessment_confidence
                 FROM journals j
                 JOIN source_assessments sa ON j.id = sa.journal_id
                 JOIN data_sources ds ON sa.source_id = ds.id
-                LEFT JOIN journal_names jn ON j.id = jn.journal_id
                 WHERE ds.name = ?
                   AND sa.assessment = ?
                   AND {condition}
-                GROUP BY j.id
+                ORDER BY j.id
             """  # nosec B608
 
             cursor = conn.execute(query, (source_name, assessment, *params))
@@ -239,12 +269,16 @@ class JournalCache(CacheBase):
 
             journal_ids = [dict(row)["id"] for row in rows] if rows else []
             urls_by_journal = self._batch_fetch_urls(conn, journal_ids)
+            names_by_journal = self._batch_fetch_names(conn, journal_ids)
 
             results = []
             for row in rows:
                 journal_dict = dict(row)
                 journal_id = journal_dict["id"]
                 journal_dict["urls"] = urls_by_journal.get(journal_id, [])
+                all_names, name_keys = names_by_journal.get(journal_id, ("", ""))
+                journal_dict["all_names"] = all_names or None
+                journal_dict["name_keys"] = name_keys or None
                 journal_dict["journal_name"] = journal_dict["display_name"]
                 results.append(journal_dict)
             return results

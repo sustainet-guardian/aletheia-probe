@@ -329,3 +329,15 @@ def test_has_venue_key_covers_names_and_other_names(abbreviated_db: Path) -> Non
     assert cache.has_venue_key("phys rev lett")
     assert not cache.has_venue_key("physical review")
     assert not cache.has_venue_key("")
+
+
+def test_found_journal_lists_its_names_and_keys_sorted(abbreviated_db: Path) -> None:
+    """all_names and name_keys are sorted, independent of the query plan (#1268)."""
+    rows = JournalCache(abbreviated_db).search_journals_by_venue_key(
+        "phys rev lett", source_name="core_test", assessment="legitimate"
+    )
+    assert len(rows) == 1
+    assert rows[0]["all_names"] == (
+        "Phys Rev Lett,Phys. Rev. Lett.,Physical review letters"
+    )
+    assert rows[0]["name_keys"] == "phys rev lett,physical review letters"

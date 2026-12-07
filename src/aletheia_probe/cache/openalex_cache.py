@@ -98,7 +98,7 @@ class OpenAlexCache(CacheBase):
         with self.get_connection() as conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO openalex_cache (
+                INSERT INTO openalex_cache (
                     issn, normalized_journal_name,
                     openalex_id, openalex_url, display_name, source_type,
                     issn_l, issns,
@@ -108,6 +108,24 @@ class OpenAlexCache(CacheBase):
                     fetched_at, expires_at
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(issn, normalized_journal_name) DO UPDATE SET
+                    openalex_id = excluded.openalex_id,
+                    openalex_url = excluded.openalex_url,
+                    display_name = excluded.display_name,
+                    source_type = excluded.source_type,
+                    issn_l = excluded.issn_l,
+                    issns = excluded.issns,
+                    total_publications = excluded.total_publications,
+                    recent_publications = excluded.recent_publications,
+                    recent_publications_by_year = excluded.recent_publications_by_year,
+                    publisher = excluded.publisher,
+                    first_publication_year = excluded.first_publication_year,
+                    last_publication_year = excluded.last_publication_year,
+                    cited_by_count = excluded.cited_by_count,
+                    is_in_doaj = excluded.is_in_doaj,
+                    fetched_at = excluded.fetched_at,
+                    expires_at = excluded.expires_at,
+                    created_at = CURRENT_TIMESTAMP
                 """,
                 (
                     issn,

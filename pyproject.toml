@@ -58,6 +58,10 @@ Documentation = "https://github.com/sustainet-guardian/aletheia-probe#readme"
 Changelog = "https://github.com/sustainet-guardian/aletheia-probe/blob/main/docs/CHANGELOG.md"
 
 [project.optional-dependencies]
+# PostgreSQL server as cache database (cache.backend: postgresql)
+postgresql = [
+    "psycopg2-binary>=2.9",
+]
 dev = [
     "pytest>=7.0.0",
     "pytest-asyncio>=0.21.0",
@@ -147,6 +151,10 @@ disallow_untyped_defs = false
 
 [[tool.mypy.overrides]]
 module = ["defusedxml", "defusedxml.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["psycopg2", "psycopg2.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

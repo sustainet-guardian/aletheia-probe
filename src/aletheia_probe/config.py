@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 from .constants import (
     DEFAULT_BACKEND_AGREEMENT_BONUS,
@@ -63,6 +63,27 @@ class CacheConfig(BaseModel):
     )
     update_threshold_days: int = Field(
         7, ge=1, description="Update cache if data is older than N days"
+    )
+    backend: str = Field(
+        "sqlite",
+        pattern="^(sqlite|postgresql)$",
+        description=(
+            "Database that holds the cache: 'sqlite' (the file db_path) or "
+            "'postgresql' (a server, needs the 'postgresql' extra)"
+        ),
+    )
+    pg_dsn: SecretStr | None = Field(
+        None,
+        description=(
+            "PostgreSQL connection string (libpq DSN or URI) of the cache "
+            "server; set it with the environment variable "
+            "ALETHEIA_PROBE_CACHE_PG_DSN rather than in a file"
+        ),
+    )
+    pg_pool_size: int = Field(
+        4,
+        ge=1,
+        description="Connections each process keeps open to the PostgreSQL cache",
     )
 
 
@@ -206,7 +227,15 @@ class AppConfig(BaseModel):
 ENV_OVERRIDE_PREFIX = "ALETHEIA_PROBE_"
 
 # Field types an environment variable (a single string) can set.
-_ENV_SCALAR_TYPES: tuple[Any, ...] = (str, bool, int, float, int | None, str | None)
+_ENV_SCALAR_TYPES: tuple[Any, ...] = (
+    str,
+    bool,
+    int,
+    float,
+    int | None,
+    str | None,
+    SecretStr | None,
+)
 
 # Backend fields settable via ALETHEIA_PROBE_BACKENDS_<BACKEND>_<FIELD>.
 # "name" is the dict key itself; "config" is a free-form dict.

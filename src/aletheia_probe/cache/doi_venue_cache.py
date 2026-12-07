@@ -80,9 +80,16 @@ class DoiVenueCache(CacheBase):
         with self.get_connection() as conn:
             conn.executemany(
                 """
-                INSERT OR REPLACE INTO doi_venues
+                INSERT INTO doi_venues
                 (doi, found, venue_name, issns, source, checked_at, expires_at)
                 VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
+                ON CONFLICT(doi) DO UPDATE SET
+                    found = excluded.found,
+                    venue_name = excluded.venue_name,
+                    issns = excluded.issns,
+                    source = excluded.source,
+                    checked_at = excluded.checked_at,
+                    expires_at = excluded.expires_at
                 """,
                 rows,
             )

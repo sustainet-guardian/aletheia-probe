@@ -15,6 +15,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from .postgresql import pg_connection, postgresql_enabled
+
 
 def configure_sqlite_connection(
     conn: sqlite3.Connection,
@@ -55,6 +57,9 @@ def get_configured_connection(
     - Performance optimizations (cache size, synchronous mode, etc.)
     - Automatic connection cleanup
 
+    With ``cache.backend: postgresql`` it yields a pooled connection to the
+    PostgreSQL cache instead (see ``cache.postgresql``) and ignores db_path.
+
     Args:
         db_path: Path to the SQLite database file
         timeout: Connection timeout in seconds (default: 30.0)
@@ -71,6 +76,12 @@ def get_configured_connection(
             results = cursor.fetchall()
         ```
     """
+    if postgresql_enabled():
+        # The cache lives on the PostgreSQL server; db_path is not used.
+        with pg_connection() as pg_conn:
+            yield pg_conn  # type: ignore[misc]
+        return
+
     # Convert Path to string for sqlite3.connect()
     db_path_str = str(db_path)
 

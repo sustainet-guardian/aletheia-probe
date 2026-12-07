@@ -194,6 +194,7 @@ class AcronymCache(CacheBase):
                         INSERT INTO acronym_venues (acronym, name, entity_type,
                             entity_types, evidence, weight, dataset)
                         VALUES (?, ?, ?, ?, ?, ?, ?)
+                        RETURNING id
                         """,
                         (
                             acronym,
@@ -205,16 +206,16 @@ class AcronymCache(CacheBase):
                             dataset,
                         ),
                     )
-                    venue_id = cursor.lastrowid
+                    venue_id = cursor.fetchone()[0]
                     keys = {venue_key(name).key, *(venue.get("keys") or [])}
                     cursor.executemany(
-                        "INSERT OR IGNORE INTO acronym_venue_keys (venue_id, key) "
-                        "VALUES (?, ?)",
+                        "INSERT INTO acronym_venue_keys (venue_id, key) "
+                        "VALUES (?, ?) ON CONFLICT DO NOTHING",
                         [(venue_id, key) for key in sorted(keys) if key],
                     )
                     cursor.executemany(
-                        "INSERT OR IGNORE INTO acronym_venue_issns (venue_id, issn) "
-                        "VALUES (?, ?)",
+                        "INSERT INTO acronym_venue_issns (venue_id, issn) "
+                        "VALUES (?, ?) ON CONFLICT DO NOTHING",
                         [(venue_id, issn) for issn in venue.get("issns") or [] if issn],
                     )
                     count += 1

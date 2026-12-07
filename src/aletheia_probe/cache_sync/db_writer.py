@@ -386,7 +386,7 @@ class AsyncDBWriter:
         )
         cursor.execute("DELETE FROM current_names")
         cursor.executemany(
-            "INSERT OR IGNORE INTO current_names (name) VALUES (?)",
+            "INSERT INTO current_names (name) VALUES (?) ON CONFLICT DO NOTHING",
             [(name,) for name in current_names],
         )
         stale_ids = (
@@ -584,9 +584,10 @@ class AsyncDBWriter:
         if name_inserts:
             self.detail_logger.debug(f"Inserting {len(name_inserts)} journal names")
             cursor.executemany(
-                """INSERT OR IGNORE INTO journal_names
+                """INSERT INTO journal_names
                    (journal_id, name, name_type, venue_key, source_name)
-                   VALUES (?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT DO NOTHING""",
                 name_inserts,
             )
 
@@ -606,9 +607,15 @@ class AsyncDBWriter:
                 f"Inserting {len(assessment_inserts)} source assessments"
             )
             cursor.executemany(
-                """INSERT OR REPLACE INTO source_assessments
+                """INSERT INTO source_assessments
                    (journal_id, source_id, assessment, confidence, last_confirmed_at)
-                   VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)""",
+                   VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                   ON CONFLICT(journal_id, source_id) DO UPDATE SET
+                       assessment = excluded.assessment,
+                       confidence = excluded.confidence,
+                       first_listed_at = NULL,
+                       last_confirmed_at = excluded.last_confirmed_at,
+                       status = 'active'""",
                 assessment_inserts,
             )
 
@@ -656,10 +663,19 @@ class AsyncDBWriter:
 
             cursor.executemany(
                 """
-                INSERT OR REPLACE INTO article_retractions
+                INSERT INTO article_retractions
                 (doi, is_retracted, retraction_type, retraction_date, retraction_doi,
                  retraction_reason, source, checked_at, expires_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
+                ON CONFLICT(doi) DO UPDATE SET
+                    is_retracted = excluded.is_retracted,
+                    retraction_type = excluded.retraction_type,
+                    retraction_date = excluded.retraction_date,
+                    retraction_doi = excluded.retraction_doi,
+                    retraction_reason = excluded.retraction_reason,
+                    source = excluded.source,
+                    checked_at = excluded.checked_at,
+                    expires_at = excluded.expires_at
                 """,
                 records,
             )
@@ -763,9 +779,14 @@ class AsyncDBWriter:
         if url_inserts:
             self.detail_logger.debug(f"Inserting {len(url_inserts)} journal URLs")
             cursor.executemany(
-                """INSERT OR REPLACE INTO journal_urls
+                """INSERT INTO journal_urls
                    (journal_id, url, last_seen_at)
-                   VALUES (?, ?, CURRENT_TIMESTAMP)""",
+                   VALUES (?, ?, CURRENT_TIMESTAMP)
+                   ON CONFLICT(journal_id, url) DO UPDATE SET
+                       url_type = 'website',
+                       is_active = 1,
+                       first_seen_at = CURRENT_TIMESTAMP,
+                       last_seen_at = excluded.last_seen_at""",
                 url_inserts,
             )
 
