@@ -397,6 +397,33 @@ class TestApiBackendWithCache:
             assert result.status == BackendStatus.NOT_FOUND
             assert result.confidence == 0.0
 
+    def test_cache_key_covers_every_field_a_backend_reads(
+        self, mock_api_with_cache_backend: ApiBackendWithCache
+    ) -> None:
+        """A cached result is only reused for an equal query (#1258)."""
+
+        def query(issn: str | None, eissn: str | None, raw: str = "PNAS") -> QueryInput:
+            return QueryInput(
+                raw_input=raw,
+                venue_type=VenueType.JOURNAL,
+                normalized_venue=NormalizedVenueInput(
+                    original_text=raw,
+                    name="proceedings of the national academy of sciences",
+                    issn=issn,
+                    eissn=eissn,
+                    venue_type=VenueType.JOURNAL,
+                ),
+            )
+
+        key = mock_api_with_cache_backend._generate_cache_key
+        base = query("0027-8424", "1091-6490")
+        assert key(base) == key(query("0027-8424", "1091-6490"))
+        assert key(base) != key(query("0027-8424", None))
+        assert key(base) != key(query("1091-6490", "0027-8424"))
+        assert key(base) != key(
+            query("0027-8424", "1091-6490", raw="Proc. Natl. Acad. Sci.")
+        )
+
 
 class TestBackendRegistry:
     """Test cases for backend registry."""

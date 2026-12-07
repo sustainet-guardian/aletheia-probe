@@ -2,12 +2,13 @@
 """Tests for mass evaluation workflow helpers."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from aletheia_probe.cli_logic import mass_eval
 from aletheia_probe.enums import AssessmentType
-from aletheia_probe.models import AssessmentResult, BibtexEntry, VenueType
+from aletheia_probe.models import AssessmentResult, BibtexEntry, QueryInput, VenueType
 
 
 def test_advance_file_progress_tracks_sparse_completion() -> None:
@@ -294,19 +295,66 @@ def test_entry_query_input_carries_the_entry_issn() -> None:
     query_input = mass_eval._entry_query_input(entry)
 
     assert query_input.venue_type == VenueType.JOURNAL
-    assert mass_eval._query_issns(query_input) == ("0028-0836", "1476-4687")
+    assert _issns(query_input) == ("0028-0836", "1476-4687")
     assert query_input.doi is None
     assert query_input.url is None
 
 
+def _issns(query_input: QueryInput) -> tuple[str, ...]:
+    """ISSNs of the query in slot order."""
+    venue = query_input.normalized_venue
+    assert venue is not None
+    ids = venue.input_identifiers
+    return tuple(value for value in (ids.get("issn"), ids.get("eissn")) if value)
+
+
+def _journal_query(
+    issn: str | None, doi_venue: Any = None, doi: str = "10.1/a"
+) -> QueryInput:
+    entry = BibtexEntry(
+        key="k",
+        journal_name="Nature",
+        entry_type="article",
+        venue_type=VenueType.JOURNAL,
+        issn=issn,
+        doi=doi,
+    )
+    return mass_eval._entry_query_input(entry, doi_venue)
+
+
 def test_dedupe_key_separates_entries_with_other_issns() -> None:
-    key = mass_eval._build_collect_cache_key_raw
-    assert key("Nature", VenueType.JOURNAL, ()) != key(
-        "Nature", VenueType.JOURNAL, ("0028-0836",)
+    key = mass_eval._dedupe_key
+    assert key(_journal_query(None)) != key(_journal_query("0028-0836"))
+    assert key(_journal_query("0028-0836")) == key(
+        _journal_query("0028-0836", doi="10.1/b")
     )
-    assert key("Nature", VenueType.JOURNAL, ("1476-4687", "0028-0836")) == key(
-        " nature ", VenueType.JOURNAL, ("0028-0836", "1476-4687")
+
+
+def test_dedupe_key_separates_issn_slot_order() -> None:
+    """Same ISSNs in other slots are another query: backends read the first slot."""
+    key = mass_eval._dedupe_key
+    a = _journal_query("0028-0836, 1476-4687")
+    b = _journal_query("1476-4687, 0028-0836")
+    assert _issns(a) != _issns(b)
+    assert key(a) != key(b)
+
+
+def test_dedupe_key_includes_doi_venue_but_not_its_doi() -> None:
+    from aletheia_probe.models import DoiVenue
+
+    def venue(doi: str, issns: list[str]) -> DoiVenue:
+        return DoiVenue(doi=doi, venue_name="Nature", issns=issns, source="openalex")
+
+    key = mass_eval._dedupe_key
+    with_venue = _journal_query(
+        "0028-0836", venue("10.1/a", ["0028-0836"]), doi="10.1/a"
     )
+    without = _journal_query("0028-0836")
+    other_work = _journal_query(
+        "0028-0836", venue("10.1/b", ["0028-0836"]), doi="10.1/b"
+    )
+    assert key(with_venue) != key(without)
+    assert key(with_venue) == key(other_work)
 
 
 def test_doi_venue_issns_are_part_of_query_and_record(tmp_path: Path) -> None:
@@ -341,7 +389,7 @@ def test_doi_venue_issns_are_part_of_query_and_record(tmp_path: Path) -> None:
         venue,
     )
 
-    assert mass_eval._query_issns(query_input) == ("0028-0836",)
+    assert _issns(query_input) == ("0028-0836",)
     assert record["doi_venue"] == {
         "venue_name": "Nature",
         "issns": ["0028-0836"],

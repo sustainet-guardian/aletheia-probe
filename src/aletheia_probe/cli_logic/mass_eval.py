@@ -329,14 +329,16 @@ class MassEvalState:
         return state
 
 
-def _build_collect_cache_key_raw(
-    venue_name: str, venue_type: Any, issns: tuple[str, ...] = ()
-) -> str:
-    """Build stable dedupe key from raw venue text and the entry's ISSNs."""
-    compact_name = " ".join(venue_name.strip().casefold().split())
-    venue_type_value = getattr(venue_type, "value", str(venue_type)).strip().lower()
-    payload = f"{venue_type_value}::{compact_name}::{','.join(sorted(issns))}"
-    return hashlib.blake2b(payload.encode("utf-8"), digest_size=16).hexdigest()
+def _dedupe_key(query_input: QueryInput) -> str:
+    """Key under which entries share one collect or assess result.
+
+    Built from the whole query (``QueryInput.identity``), so entries share a
+    result only if their queries are equal and the result does not depend on
+    which of them is processed first.
+    """
+    return hashlib.blake2b(
+        query_input.identity().encode("utf-8"), digest_size=16
+    ).hexdigest()
 
 
 def _utc_now() -> str:
@@ -679,17 +681,6 @@ async def _resolve_doi_venues(entries: list[BibtexEntry]) -> dict[str, DoiVenue]
     if _doi_venue_resolver is None:
         _doi_venue_resolver = DoiVenueResolver()
     return await _doi_venue_resolver.resolve(dois)
-
-
-def _query_issns(query_input: QueryInput) -> tuple[str, ...]:
-    """ISSNs that the input itself gives (part of the dedupe key)."""
-    venue = query_input.normalized_venue
-    if venue is None:
-        return ()
-    identifiers = venue.input_identifiers
-    return tuple(
-        value for value in (identifiers.get("issn"), identifiers.get("eissn")) if value
-    )
 
 
 async def _assess_with_retry(
@@ -1138,11 +1129,8 @@ async def _process_single_file(
 
         doi_venue = doi_venues.get(normalize_doi(entry.doi) or "")
         entry_query_input = _entry_query_input(entry, doi_venue)
-        entry_issns = _query_issns(entry_query_input)
         if mode == "collect":
-            collect_cache_key = _build_collect_cache_key_raw(
-                entry.journal_name, entry.venue_type, entry_issns
-            )
+            collect_cache_key = _dedupe_key(entry_query_input)
 
             if collect_dedupe_cache is not None:
                 is_owner, wait_future = await collect_dedupe_cache.claim_or_wait(
@@ -1207,9 +1195,7 @@ async def _process_single_file(
                 await _checkpoint_state_async(state)
         else:
             if assess_dedupe_cache is not None:
-                assess_key = _build_collect_cache_key_raw(
-                    entry.journal_name, entry.venue_type, entry_issns
-                )
+                assess_key = _dedupe_key(entry_query_input)
                 is_owner, future_or_result = await assess_dedupe_cache.get_or_claim(
                     assess_key
                 )
