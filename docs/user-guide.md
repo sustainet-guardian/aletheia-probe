@@ -252,6 +252,11 @@ the pool size must stay below the `max_connections` of each PostgreSQL server
 (100 by default); otherwise the workers wait for a connection that never comes.
 With `--max-concurrency 4`, a pool of 4 per process is enough.
 
+All workers write their assessment results to the cache. The SQLite cache
+lets one process write at a time; with many workers the cache can be put on
+a PostgreSQL server instead (`cache.backend: postgresql`, see
+[PostgreSQL cache](postgresql-cache.md)).
+
 Each line is classified like the BibTeX entry it describes: same venue
 fields, preprint check and LaTeX cleanup, and `--require-identifier` works as
 for BibTeX. Entries from biblatex `.bbl` files have an entry type and are

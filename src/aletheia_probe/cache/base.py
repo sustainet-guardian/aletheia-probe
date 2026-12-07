@@ -18,6 +18,7 @@ from ..config import get_config_manager
 from ..logging_config import get_detail_logger, get_status_logger
 from ..utils.dead_code import code_is_used
 from .connection_utils import configure_sqlite_connection
+from .postgresql import pg_connection, postgresql_enabled
 from .schema import init_database
 
 
@@ -113,6 +114,10 @@ class CacheBase:
             Configured SQLite connection
         """
         del timeout, enable_wal  # set once at connection creation
+        if postgresql_enabled():
+            with pg_connection() as pg_conn:
+                yield pg_conn  # type: ignore[misc]
+            return
         conn = self._get_or_open_conn()
         try:
             yield conn
@@ -138,6 +143,11 @@ class CacheBase:
             Configured SQLite connection with Row factory
         """
         del timeout, enable_wal  # set once at connection creation
+        if postgresql_enabled():
+            with pg_connection() as pg_conn:
+                pg_conn.row_factory = sqlite3.Row
+                yield pg_conn  # type: ignore[misc]
+            return
         conn = self._get_or_open_conn()
         conn.row_factory = sqlite3.Row
         try:

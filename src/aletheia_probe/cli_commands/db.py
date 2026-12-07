@@ -9,6 +9,7 @@ from typing import ParamSpec, Protocol, TypeVar
 import click
 
 from ..cache.migrations import migrate_database, reset_database
+from ..cache.postgresql import postgresql_enabled
 from ..cache.schema import SCHEMA_VERSION, get_schema_version
 from ..config import get_config_manager
 from ..logging_config import get_status_logger
@@ -22,6 +23,17 @@ class CliErrorDecorator(Protocol):
     """Decorator signature for CLI error handling wrappers."""
 
     def __call__(self, func: Callable[P, R]) -> Callable[P, R]: ...
+
+
+def _exit_if_postgresql(command: str) -> None:
+    """Stop a command that works on the SQLite file when the cache is on PostgreSQL."""
+    if postgresql_enabled():
+        get_status_logger().error(
+            f"'db {command}' works on the SQLite cache file only; the cache is "
+            "on PostgreSQL (cache.backend). Drop the cache tables on the "
+            "server instead; they are created again on first use."
+        )
+        sys.exit(1)
 
 
 def register_db_commands(
@@ -43,7 +55,7 @@ def register_db_commands(
 
         db_path = Path(get_config_manager().load_config().cache.db_path)
 
-        if not db_path.exists():
+        if not postgresql_enabled() and not db_path.exists():
             status_logger.info(
                 "Database does not exist yet (will be created on first use)"
             )
@@ -95,6 +107,7 @@ def register_db_commands(
         status_logger = get_status_logger()
 
         db_path = Path(get_config_manager().load_config().cache.db_path)
+        _exit_if_postgresql("migrate")
 
         if not db_path.exists():
             status_logger.error("Database does not exist yet")
@@ -128,6 +141,7 @@ def register_db_commands(
         status_logger = get_status_logger()
 
         db_path = Path(get_config_manager().load_config().cache.db_path)
+        _exit_if_postgresql("reset")
 
         if not db_path.exists():
             status_logger.info("Database does not exist yet (nothing to reset)")

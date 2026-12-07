@@ -66,9 +66,14 @@ class AssessmentCache(CacheBase):
         with self.get_connection() as conn:
             conn.execute(
                 """
-                INSERT OR REPLACE INTO assessment_cache
+                INSERT INTO assessment_cache
                 (query_hash, query_input, assessment_result, expires_at)
                 VALUES (?, ?, ?, ?)
+                ON CONFLICT(query_hash) DO UPDATE SET
+                    query_input = excluded.query_input,
+                    assessment_result = excluded.assessment_result,
+                    created_at = CURRENT_TIMESTAMP,
+                    expires_at = excluded.expires_at
             """,
                 (query_hash, query_input, result_json, expires_at.isoformat()),
             )

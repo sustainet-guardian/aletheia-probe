@@ -116,10 +116,19 @@ class RetractionCache(CacheBase):
             cursor = conn.cursor()
             cursor.execute(
                 """
-                INSERT OR REPLACE INTO article_retractions
+                INSERT INTO article_retractions
                 (doi, is_retracted, retraction_type, retraction_date, retraction_doi,
                  retraction_reason, source, checked_at, expires_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
+                ON CONFLICT(doi) DO UPDATE SET
+                    is_retracted = excluded.is_retracted,
+                    retraction_type = excluded.retraction_type,
+                    retraction_date = excluded.retraction_date,
+                    retraction_doi = excluded.retraction_doi,
+                    retraction_reason = excluded.retraction_reason,
+                    source = excluded.source,
+                    checked_at = excluded.checked_at,
+                    expires_at = excluded.expires_at
                 """,
                 (
                     normalized_doi,

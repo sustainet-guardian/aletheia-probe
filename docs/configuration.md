@@ -498,6 +498,12 @@ Settings for data caching and synchronization:
 
 ```yaml
 cache:
+  # Database of the cache (see postgresql-cache.md)
+  backend: sqlite                  # sqlite (default) or postgresql
+  db_path: ~/.aletheia-probe/cache.db  # SQLite file (backend sqlite)
+  pg_pool_size: 4                  # Connections per process (backend postgresql)
+  # pg_dsn: set ALETHEIA_PROBE_CACHE_PG_DSN instead of writing the password here
+
   # Automatic synchronization
   auto_sync: true                  # Sync backend data automatically
   sync_on_startup: true            # Sync when tool starts (if data is old)
@@ -518,6 +524,12 @@ cache:
 ```
 
 **Parameters**:
+- `backend`: `sqlite` keeps the cache in the file `db_path`; `postgresql` keeps
+  it on a PostgreSQL server (needs the `postgresql` extra, see
+  [PostgreSQL cache](postgresql-cache.md))
+- `pg_dsn`: connection string of the PostgreSQL cache; set it with
+  `ALETHEIA_PROBE_CACHE_PG_DSN`
+- `pg_pool_size`: connections each process keeps open to the PostgreSQL cache
 - `auto_sync`: Whether to automatically update backend data
 - `sync_on_startup`: Check for updates when tool starts
 - `update_threshold_days`: Age in days before data is considered stale
