@@ -23,6 +23,14 @@ from . import paths
 DETAIL_LOGGER_NAME = "aletheia_probe.detail"
 STATUS_LOGGER_NAME = "aletheia_probe.status"
 
+# Levels the detail log file can be written at (``--log-level``).
+LOG_LEVELS: dict[str, int] = {
+    "debug": logging.DEBUG,
+    "info": logging.INFO,
+    "warning": logging.WARNING,
+}
+DEFAULT_LOG_LEVEL = "debug"
+
 # Number of previous runs whose log files are kept next to the current one
 # (aletheia-probe.log.1 is the previous run, .2 the one before, ...).
 LOG_BACKUP_COUNT = 5
@@ -61,11 +69,13 @@ def shutdown_logging() -> None:
 atexit.register(shutdown_logging)
 
 
-def setup_logging(log_dir: Path | None = None) -> tuple[logging.Logger, logging.Logger]:
+def setup_logging(
+    log_dir: Path | None = None, level: str = DEFAULT_LOG_LEVEL
+) -> tuple[logging.Logger, logging.Logger]:
     """Configure dual logging system with detail and status loggers.
 
     Detail Logger:
-        - Captures all DEBUG and above messages
+        - Captures all messages at ``level`` and above (DEBUG by default)
         - Writes to file only
         - Used for verbose technical logs, API calls, data processing, etc.
 
@@ -82,11 +92,21 @@ def setup_logging(log_dir: Path | None = None) -> tuple[logging.Logger, logging.
 
     Args:
         log_dir: Directory for log file. If None, uses ``paths.log_dir()``
+        level: Lowest level written to the log file, a key of ``LOG_LEVELS``.
+            Messages below it are dropped before a log record is built.
+            The console output of the status logger is not affected.
 
     Returns:
         Tuple of (detail_logger, status_logger)
     """
     global _listener
+
+    try:
+        file_level = LOG_LEVELS[level]
+    except KeyError:
+        raise ValueError(
+            f"Invalid log level {level!r}; expected one of {', '.join(LOG_LEVELS)}"
+        ) from None
 
     if log_dir is None:
         log_dir = paths.log_dir()
@@ -100,7 +120,7 @@ def setup_logging(log_dir: Path | None = None) -> tuple[logging.Logger, logging.
 
     # Configure root logger to capture everything
     root_logger = logging.getLogger()
-    root_logger.setLevel(logging.DEBUG)
+    root_logger.setLevel(file_level)
     for handler in root_logger.handlers[:]:
         handler.close()
     root_logger.handlers.clear()
@@ -122,7 +142,7 @@ def setup_logging(log_dir: Path | None = None) -> tuple[logging.Logger, logging.
         # previous run aside; a failed rollover must not abort this run. The
         # handler reopens its file on the first record.
         pass
-    file_handler.setLevel(logging.DEBUG)
+    file_handler.setLevel(file_level)
     file_formatter = logging.Formatter(
         "%(asctime)s - %(name)s - %(levelname)s - %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
@@ -147,7 +167,7 @@ def setup_logging(log_dir: Path | None = None) -> tuple[logging.Logger, logging.
     # ===== Detail Logger Setup =====
     # Verbose technical details, file only.
     detail_logger = logging.getLogger(DETAIL_LOGGER_NAME)
-    detail_logger.setLevel(logging.DEBUG)
+    detail_logger.setLevel(file_level)
     for handler in detail_logger.handlers[:]:
         handler.close()
     detail_logger.handlers.clear()

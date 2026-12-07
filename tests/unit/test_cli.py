@@ -569,6 +569,35 @@ class TestLookupCommand:
         assert all(c.source != "openalex_name_lookup" for c in result.candidates)
 
 
+class TestLogLevelOption:
+    """Test cases for the global --log-level option."""
+
+    @pytest.mark.parametrize(
+        ("args", "expected"),
+        [([], "debug"), (["--log-level", "info"], "info")],
+    )
+    def test_log_level_is_passed_to_setup_logging(self, runner, args, expected):
+        """The chosen level (default debug) reaches setup_logging."""
+        with (
+            patch("aletheia_probe.cli.setup_logging") as mock_setup,
+            patch("aletheia_probe.cli.get_config_manager") as mock_get_config_manager,
+        ):
+            mock_setup.return_value = (Mock(), Mock())
+            mock_get_config_manager.return_value.show_config.return_value = ""
+
+            result = runner.invoke(main, [*args, "config"])
+
+        assert result.exit_code == 0
+        mock_setup.assert_called_once_with(level=expected)
+
+    def test_invalid_log_level_is_rejected(self, runner):
+        """An unknown level is a usage error."""
+        result = runner.invoke(main, ["--log-level", "verbose", "config"])
+
+        assert result.exit_code == 2
+        assert "--log-level" in result.output
+
+
 class TestConfigCommand:
     """Test cases for the config command."""
 

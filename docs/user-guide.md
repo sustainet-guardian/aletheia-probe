@@ -226,6 +226,10 @@ aletheia-probe json --mode collect data/2601/
 aletheia-probe json --mode assess --output-dir results/2601/ data/2601/
 ```
 
+For long runs, `aletheia-probe --log-level info json ...` keeps the DEBUG
+messages out of the log file and makes the run faster (see
+[troubleshooting](troubleshooting.md)).
+
 Each line is classified like the BibTeX entry it describes: same venue
 fields, preprint check and LaTeX cleanup, and `--require-identifier` works as
 for BibTeX. Entries from biblatex `.bbl` files have an entry type and are
