@@ -189,6 +189,41 @@ class TestCachedBackend:
             assert result.confidence == 0.0
             assert result.cached is True  # Still searched cache, just no match found
 
+    @pytest.mark.parametrize(
+        ("issn", "eissn", "expected"),
+        [
+            ("0027-8424", None, 1.0),  # print ISSN in the first slot
+            ("1091-6490", None, 1.0),  # eISSN in the first slot (#1259)
+            (None, "0027-8424", 1.0),  # print ISSN in the eISSN slot
+            ("1234-5679", None, 0.3),  # other ISSN, other name
+        ],
+    )
+    def test_confidence_compares_print_and_electronic_issn(
+        self,
+        mock_cached_backend: MockCachedBackend,
+        issn: str | None,
+        eissn: str | None,
+        expected: float,
+    ) -> None:
+        """An ISSN of the query that the source stores as eISSN is an exact match."""
+        query = QueryInput(
+            raw_input="PNAS",
+            normalized_venue=NormalizedVenueInput(
+                original_text="PNAS",
+                name="PNAS",
+                issn=issn,
+                eissn=eissn,
+                venue_type=VenueType.JOURNAL,
+            ),
+        )
+        match = {
+            "journal_name": "Proceedings of the National Academy of Sciences",
+            "normalized_name": "proceedings of the national academy of sciences",
+            "issn": "0027-8424",
+            "eissn": "1091-6490",
+        }
+        assert mock_cached_backend._calculate_confidence(query, match) == expected
+
     def test_search_exact_match(self, mock_cached_backend: MockCachedBackend) -> None:
         """Test exact match search functionality."""
         mock_results = [
