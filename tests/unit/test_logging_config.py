@@ -14,6 +14,7 @@ import pytest
 from aletheia_probe.logging_config import (
     DETAIL_LOGGER_NAME,
     LOG_BACKUP_COUNT,
+    LOG_LEVELS,
     STATUS_LOGGER_NAME,
     describe_exception,
     get_detail_logger,
@@ -40,6 +41,7 @@ def reset_logging():
     """
     # Retire a listener left over from a previous test, then clear handlers
     shutdown_logging()
+    root_level = logging.getLogger().level
 
     detail_logger = logging.getLogger(DETAIL_LOGGER_NAME)
     for handler in detail_logger.handlers[:]:
@@ -55,6 +57,7 @@ def reset_logging():
 
     # Cleanup after test
     shutdown_logging()
+    logging.getLogger().setLevel(root_level)
     for handler in detail_logger.handlers[:]:
         handler.close()
     detail_logger.handlers.clear()
@@ -158,6 +161,35 @@ class TestSetupLogging:
         assert stream.name != "<stderr>"
         assert stream.name != "<stdout>"
         assert stream.name == str(temp_log_dir / "aletheia-probe.log")
+
+    @pytest.mark.parametrize("level", list(LOG_LEVELS))
+    def test_log_level_sets_detail_logger_and_file(self, temp_log_dir, level) -> None:
+        """The log level applies to the detail logger, the file and the root logger."""
+        detail_logger, status_logger = setup_logging(temp_log_dir, level=level)
+
+        assert detail_logger.level == LOG_LEVELS[level]
+        assert _listener_file_handler().level == LOG_LEVELS[level]
+        assert logging.getLogger().level == LOG_LEVELS[level]
+        # The console output of the status logger does not depend on it.
+        assert status_logger.level == logging.INFO
+
+    def test_log_level_info_drops_debug_messages(self, temp_log_dir) -> None:
+        """At level info no DEBUG record reaches the file and none is built."""
+        detail_logger, _ = setup_logging(temp_log_dir, level="info")
+
+        assert not detail_logger.isEnabledFor(logging.DEBUG)
+        detail_logger.debug("debug message that must not appear")
+        detail_logger.info("info message that must appear")
+        shutdown_logging()
+
+        content = (temp_log_dir / "aletheia-probe.log").read_text()
+        assert "info message that must appear" in content
+        assert "debug message that must not appear" not in content
+
+    def test_invalid_log_level_raises(self, temp_log_dir) -> None:
+        """An unknown level name is rejected."""
+        with pytest.raises(ValueError, match="Invalid log level"):
+            setup_logging(temp_log_dir, level="verbose")
 
     def test_status_logger_writes_to_console_and_file(self, temp_log_dir) -> None:
         """Test that status logger writes to both console and file."""

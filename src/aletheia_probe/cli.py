@@ -32,7 +32,12 @@ from .cli_logic.network import (
     _get_latest_acronym_dataset_url,
 )
 from .config import get_config_manager
-from .logging_config import get_status_logger, setup_logging
+from .logging_config import (
+    DEFAULT_LOG_LEVEL,
+    LOG_LEVELS,
+    get_status_logger,
+    setup_logging,
+)
 
 
 LARGE_SYNC_BACKENDS: frozenset[str] = frozenset({"dblp_venues"})
@@ -71,11 +76,18 @@ def print_version(ctx: click.Context, param: click.Parameter, value: bool) -> No
     type=click.Path(exists=True, path_type=Path),
     help="Path to configuration file",
 )
+@click.option(
+    "--log-level",
+    type=click.Choice(list(LOG_LEVELS)),
+    default=DEFAULT_LOG_LEVEL,
+    show_default=True,
+    help="Lowest level written to the log file (console output is unchanged)",
+)
 @click.pass_context
-def main(ctx: click.Context, config: Path | None) -> None:
+def main(ctx: click.Context, config: Path | None, log_level: str) -> None:
     """Aletheia-Probe - Assess whether journals are predatory or legitimate."""
     del ctx
-    detail_logger, status_logger = setup_logging()
+    detail_logger, status_logger = setup_logging(level=log_level)
     detail_logger.debug("CLI initialized")
 
     if _startup_error is not None:
