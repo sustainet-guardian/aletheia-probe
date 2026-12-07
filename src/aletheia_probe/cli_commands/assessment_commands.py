@@ -182,6 +182,16 @@ def register_assessment_commands(
         help="Maximum number of .bib files processed concurrently",
     )
     @click.option(
+        "--workers",
+        type=click.IntRange(min=1),
+        default=1,
+        show_default=True,
+        help=(
+            "Number of processes that assess files in parallel; with more than "
+            "one, each process handles one file at a time"
+        ),
+    )
+    @click.option(
         "--require-identifier",
         is_flag=True,
         help="Do not assess by venue name entries without DOI and ISSN",
@@ -198,6 +208,7 @@ def register_assessment_commands(
         collect_cache_file: str,
         cache_ttl_hours: int,
         max_parallel_files: int,
+        workers: int,
         require_identifier: bool,
     ) -> None:
         """Run massive multi-file BibTeX evaluation with checkpoint/resume."""
@@ -214,6 +225,7 @@ def register_assessment_commands(
                 collect_cache_file=collect_cache_file,
                 cache_ttl_hours=cache_ttl_hours,
                 max_parallel_files=max_parallel_files,
+                workers=workers,
                 require_identifier=require_identifier,
             )
         )
@@ -283,6 +295,16 @@ def register_assessment_commands(
         help="Maximum number of bibliography files processed concurrently",
     )
     @click.option(
+        "--workers",
+        type=click.IntRange(min=1),
+        default=1,
+        show_default=True,
+        help=(
+            "Number of processes that assess files in parallel; with more than "
+            "one, each process handles one file at a time"
+        ),
+    )
+    @click.option(
         "--require-identifier",
         is_flag=True,
         help="Do not assess by venue name entries without DOI and ISSN",
@@ -303,6 +325,7 @@ def register_assessment_commands(
         collect_cache_file: str,
         cache_ttl_hours: int,
         max_parallel_files: int,
+        workers: int,
         require_identifier: bool,
         cited_only: bool,
     ) -> None:
@@ -323,6 +346,7 @@ def register_assessment_commands(
                 collect_cache_file=collect_cache_file,
                 cache_ttl_hours=cache_ttl_hours,
                 max_parallel_files=max_parallel_files,
+                workers=workers,
                 require_identifier=require_identifier,
                 cited_only=cited_only,
             )

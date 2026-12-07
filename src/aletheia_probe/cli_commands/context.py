@@ -59,6 +59,7 @@ class AsyncMassEvalMain(Protocol):
         collect_cache_file: str | None = ...,
         cache_ttl_hours: int = ...,
         max_parallel_files: int = ...,
+        workers: int = ...,
         require_identifier: bool = ...,
     ) -> Coroutine[Any, Any, None]: ...
 
@@ -79,6 +80,7 @@ class AsyncJsonEvalMain(Protocol):
         collect_cache_file: str | None = ...,
         cache_ttl_hours: int = ...,
         max_parallel_files: int = ...,
+        workers: int = ...,
         require_identifier: bool = ...,
         cited_only: bool = ...,
     ) -> Coroutine[Any, Any, None]: ...

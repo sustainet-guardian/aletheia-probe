@@ -230,6 +230,27 @@ For long runs, `aletheia-probe --log-level info json ...` keeps the DEBUG
 messages out of the log file and makes the run faster (see
 [troubleshooting](troubleshooting.md)).
 
+One process uses one CPU core. With `--workers N` (also for `mass-eval`),
+N processes assess the bibliography files in parallel, each one file at a time
+with `--max-concurrency` entries; `--max-parallel-files` then has no effect.
+The main process keeps the state file, so `--resume` works as before; a file
+that was interrupted in a worker starts again from its last saved progress, and
+its records already written are not written twice. The results do not depend on
+the number of workers.
+
+```bash
+aletheia-probe --log-level info json --mode assess --workers 16 \
+    --output-dir results/2601/ data/2601/
+```
+
+Each worker opens its own connections to the local platforms
+(`OPENALEX_MODE=local` and so on). Their adapters keep a connection pool per
+process, set by `OPENALEX_PG_POOL_MAX`, `CROSSREF_PG_POOL_MAX` and
+`OPENCITATIONS_PG_POOL_MAX` (10 each by default). The number of workers times
+the pool size must stay below the `max_connections` of each PostgreSQL server
+(100 by default); otherwise the workers wait for a connection that never comes.
+With `--max-concurrency 4`, a pool of 4 per process is enough.
+
 Each line is classified like the BibTeX entry it describes: same venue
 fields, preprint check and LaTeX cleanup, and `--require-identifier` works as
 for BibTeX. Entries from biblatex `.bbl` files have an entry type and are

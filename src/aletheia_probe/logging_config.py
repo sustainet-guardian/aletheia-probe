@@ -15,6 +15,7 @@ import queue
 import sys
 import threading
 from pathlib import Path
+from typing import Any
 
 from . import paths
 
@@ -67,6 +68,16 @@ def shutdown_logging() -> None:
 # Runs before logging.shutdown() (atexit is LIFO and the logging module
 # registers its own handler at import time, i.e. earlier than this one).
 atexit.register(shutdown_logging)
+
+
+class FlushingStreamHandler(logging.StreamHandler):  # type: ignore[type-arg]
+    """Console handler that flushes after each message."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        super().emit(record)
+        # Only flush if the stream is not closed
+        if self.stream and not self.stream.closed:
+            self.flush()
 
 
 def setup_logging(
@@ -184,14 +195,6 @@ def setup_logging(
     # Console formatter for status logger
     console_formatter = logging.Formatter("%(asctime)s %(message)s", datefmt="%H:%M:%S")
 
-    # Force immediate flush after each log message
-    class FlushingStreamHandler(logging.StreamHandler):  # type: ignore[type-arg]
-        def emit(self, record: logging.LogRecord) -> None:
-            super().emit(record)
-            # Only flush if the stream is not closed
-            if self.stream and not self.stream.closed:
-                self.flush()
-
     flushing_console_handler = FlushingStreamHandler(sys.stderr)
     flushing_console_handler.setLevel(logging.INFO)
     flushing_console_handler.setFormatter(console_formatter)
@@ -206,6 +209,71 @@ def setup_logging(
     detail_logger.info(f"Status logger: {STATUS_LOGGER_NAME}")
 
     return detail_logger, status_logger
+
+
+def get_log_level() -> int:
+    """Return the level of the root logger, i.e. the lowest level written to the log file."""
+    return logging.getLogger().getEffectiveLevel()
+
+
+def setup_worker_logging(log_queue: Any, level: int) -> None:
+    """Configure logging in a worker process of a mass evaluation run.
+
+    The worker writes no log file of its own: its records go through
+    ``log_queue`` (a multiprocessing queue) to the parent process, which
+    writes them to its log file (see ``forward_worker_logs``). The status
+    logger also writes to the console, as in the parent.
+
+    Args:
+        log_queue: Queue whose records the parent forwards to its log file
+        level: Lowest level sent to the log file (the parent's root level)
+    """
+    queue_handler = logging.handlers.QueueHandler(log_queue)
+
+    root_logger = logging.getLogger()
+    root_logger.setLevel(level)
+    for handler in root_logger.handlers[:]:
+        handler.close()
+    root_logger.handlers.clear()
+
+    detail_logger = logging.getLogger(DETAIL_LOGGER_NAME)
+    detail_logger.setLevel(level)
+    detail_logger.handlers.clear()
+    detail_logger.addHandler(queue_handler)
+    detail_logger.propagate = False
+
+    console_handler = FlushingStreamHandler(sys.stderr)
+    console_handler.setLevel(logging.INFO)
+    console_handler.setFormatter(
+        logging.Formatter("%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    )
+    status_logger = logging.getLogger(STATUS_LOGGER_NAME)
+    status_logger.setLevel(logging.INFO)
+    status_logger.handlers.clear()
+    status_logger.addHandler(console_handler)
+    status_logger.addHandler(queue_handler)
+    status_logger.propagate = False
+
+
+def forward_worker_logs(log_queue: Any) -> logging.handlers.QueueListener:
+    """Write the records that worker processes put on ``log_queue`` to the log file.
+
+    Uses the file handler of the current ``setup_logging`` listener. The
+    caller stops the returned listener once the workers have ended.
+
+    Args:
+        log_queue: Queue the workers' ``setup_worker_logging`` writes to
+
+    Returns:
+        The started listener
+    """
+    with _listener_lock:
+        handlers = list(_listener.handlers) if _listener is not None else []
+    listener = logging.handlers.QueueListener(
+        log_queue, *handlers, respect_handler_level=True
+    )
+    listener.start()
+    return listener
 
 
 def describe_exception(exc: BaseException) -> str:

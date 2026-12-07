@@ -81,7 +81,7 @@ class _JsonEntriesSource:
     async def process(
         self,
         unit_key: str,
-        executor: ProcessPoolExecutor,
+        executor: ProcessPoolExecutor | None,
         common: dict[str, Any],
     ) -> None:
         unit = self._units[unit_key]
@@ -118,6 +118,7 @@ async def _async_json_eval_main(
     collect_cache_file: str | None = None,
     cache_ttl_hours: int = MASS_EVAL_DEFAULT_CACHE_TTL_HOURS,
     max_parallel_files: int = DEFAULT_MAX_PARALLEL_FILES,
+    workers: int = 1,
     require_identifier: bool = False,
     cited_only: bool = False,
 ) -> None:
@@ -147,6 +148,7 @@ async def _async_json_eval_main(
         collect_cache_file=collect_cache_file,
         cache_ttl_hours=cache_ttl_hours,
         max_parallel_files=max_parallel_files,
+        workers=workers,
     )
 
 

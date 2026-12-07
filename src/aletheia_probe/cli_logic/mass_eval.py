@@ -20,10 +20,17 @@ from typing import Any, Protocol
 
 from ..batch_assessor import BibtexBatchAssessor
 from ..bibtex_parser import BibtexParser
+from ..config import get_config_manager
 from ..dispatcher import query_dispatcher
 from ..doi_venues import DoiVenueResolver, apply_doi_venue, normalize_doi
 from ..enums import AssessmentType
-from ..logging_config import get_detail_logger, get_status_logger
+from ..logging_config import (
+    forward_worker_logs,
+    get_detail_logger,
+    get_log_level,
+    get_status_logger,
+    setup_worker_logging,
+)
 from ..models import (
     AssessmentResult,
     BackendStatus,
@@ -293,6 +300,9 @@ class MassEvalState:
         self.collect_cache_hits: int = 0
         # Runtime-only: not persisted to disk
         self._last_checkpoint_time: float = 0.0
+        # False in a worker process: its checkpoints write only the records,
+        # the parent process keeps the state file.
+        self.persist: bool = True
         # Output records not yet written, per output file (see _queue_record).
         self._pending_records: dict[Path, list[dict[str, Any]]] = {}
         self._pending_count: int = 0
@@ -458,7 +468,7 @@ async def _checkpoint_state_async(state: MassEvalState, *, force: bool = False) 
         return
     async with state.io_lock():
         payload: dict[str, Any] | None = None
-        if due:
+        if due and state.persist:
             state.updated_at = _utc_now()
             payload = state.to_dict()
         pending = state.take_pending_records()
@@ -1388,10 +1398,14 @@ class UnitSource(Protocol):
     async def process(
         self,
         unit_key: str,
-        executor: ProcessPoolExecutor,
+        executor: ProcessPoolExecutor | None,
         common: dict[str, Any],
     ) -> None:
-        """Process one unit; ``common`` holds the shared ``_process_single_file`` arguments."""
+        """Process one unit; ``common`` holds the shared ``_process_single_file`` arguments.
+
+        ``executor`` is None in a worker process (``workers`` > 1); CPU-bound
+        parsing then runs in a thread of the worker.
+        """
         ...
 
 
@@ -1413,7 +1427,7 @@ class _BibFileSource:
     async def process(
         self,
         unit_key: str,
-        executor: ProcessPoolExecutor,
+        executor: ProcessPoolExecutor | None,
         common: dict[str, Any],
     ) -> None:
         await _process_single_file(
@@ -1424,6 +1438,204 @@ class _BibFileSource:
             executor=executor,
             **common,
         )
+
+
+# ── Worker processes (``workers`` > 1) ─────────────────────────────────────
+# Each worker process processes whole units, one at a time, on its own event
+# loop, and writes their output records itself. The parent process keeps the
+# state file: a worker returns the unit's progress and counters, the parent
+# merges them. A unit interrupted in a worker starts again from the progress
+# the parent last saved; records already written are not written twice
+# (record ids of the output file).
+
+# Per-process objects of a worker, set by _worker_init.
+_WORKER: dict[str, Any] = {}
+
+
+def _worker_init(
+    source: UnitSource,
+    settings: dict[str, Any],
+    log_queue: Any,
+    log_level: int,
+    config_path: Path | None,
+) -> None:
+    """Set up a worker process: logging, configuration, event loop, dedupe caches."""
+    setup_worker_logging(log_queue, log_level)
+    if config_path is not None:
+        get_config_manager(config_path, force_reload=True)
+    query_dispatcher.set_cache_ttl_hours_override(settings["cache_ttl_hours"])
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    status_logger = get_status_logger()
+    detail_logger = get_detail_logger()
+    collect_dedupe_cache: CollectDedupeCache | None = None
+    assess_dedupe_cache: AssessDedupeCache | None = None
+    if settings["mode"] == "collect":
+        collect_dedupe_cache = loop.run_until_complete(
+            CollectDedupeCache.load(
+                cache_path=settings["collect_cache_path"],
+                status_logger=status_logger,
+                detail_logger=detail_logger,
+            )
+        )
+    else:
+        assess_dedupe_cache = AssessDedupeCache()
+    _WORKER.update(
+        loop=loop,
+        source=source,
+        settings=settings,
+        collect_dedupe_cache=collect_dedupe_cache,
+        assess_dedupe_cache=assess_dedupe_cache,
+    )
+
+
+def _worker_process_unit(
+    unit_key: str, progress: dict[str, Any] | None, index: int, total: int
+) -> dict[str, Any]:
+    """Process one unit in a worker process (runs in the worker)."""
+    loop: asyncio.AbstractEventLoop = _WORKER["loop"]
+    return loop.run_until_complete(_worker_unit(unit_key, progress, index, total))
+
+
+async def _worker_unit(
+    unit_key: str, progress: dict[str, Any] | None, index: int, total: int
+) -> dict[str, Any]:
+    """Process one unit with a state of its own; return what the parent merges."""
+    settings = _WORKER["settings"]
+    status_logger = get_status_logger()
+    detail_logger = get_detail_logger()
+    state = MassEvalState(
+        state_path=settings["state_path"],
+        mode=settings["mode"],
+        input_path=Path(settings["input_path"]),
+    )
+    state.persist = False
+    if progress is not None:
+        state.file_progress[unit_key] = dict(progress)
+    collect_dedupe_cache: CollectDedupeCache | None = _WORKER["collect_dedupe_cache"]
+    common: dict[str, Any] = {
+        "mode": settings["mode"],
+        "retry_forever": settings["retry_forever"],
+        "output_dir": settings["output_dir"],
+        "max_concurrency": settings["max_concurrency"],
+        "state": state,
+        "detail_logger": detail_logger,
+        "status_logger": status_logger,
+        "collect_dedupe_cache": collect_dedupe_cache,
+        "assess_dedupe_cache": _WORKER["assess_dedupe_cache"],
+        "files_lock": asyncio.Lock(),
+    }
+    error: str | None = None
+    status_logger.info(f"[{index}/{total}] Processing {unit_key}")
+    try:
+        await _WORKER["source"].process(unit_key, None, common)
+    except Exception as e:
+        error = str(e)
+        status_logger.error(f"Failed processing {unit_key}: {e}")
+        detail_logger.exception(f"worker file failure: {unit_key}: {e}")
+    # Records of the entries counted in the returned progress reach the disk
+    # before the parent can save that progress.
+    await _checkpoint_state_async(state, force=True)
+    if collect_dedupe_cache is not None:
+        await collect_dedupe_cache.flush(force=True)
+    return {
+        "unit_key": unit_key,
+        "error": error,
+        "completed": unit_key in state.completed_files,
+        "progress": state.file_progress.get(unit_key),
+        "processed_entries": state.processed_entries,
+        "written_records": state.written_records,
+        "retry_count": state.retry_count,
+        "collect_cache_hits": state.collect_cache_hits,
+    }
+
+
+def _merge_unit_result(state: MassEvalState, result: dict[str, Any]) -> None:
+    """Merge the result of a worker's unit into the parent's state."""
+    unit_key = result["unit_key"]
+    for counter in (
+        "processed_entries",
+        "written_records",
+        "retry_count",
+        "collect_cache_hits",
+    ):
+        setattr(state, counter, getattr(state, counter) + int(result[counter]))
+    if result["progress"] is not None:
+        state.file_progress[unit_key] = result["progress"]
+    if result["error"] is not None:
+        state.failed_files[unit_key] = result["error"]
+        progress = state.file_progress.setdefault(
+            unit_key,
+            {"next_entry_index": 0, "written_records": 0, "last_error": None},
+        )
+        progress["last_error"] = result["error"]
+    elif result["completed"]:
+        if unit_key not in state.completed_files:
+            state.completed_files.append(unit_key)
+        state.failed_files.pop(unit_key, None)
+
+
+async def _run_units_in_workers(
+    source: UnitSource,
+    pending_units: list[str],
+    state: MassEvalState,
+    files_lock: asyncio.Lock,
+    workers: int,
+    settings: dict[str, Any],
+) -> None:
+    """Process the pending units in ``workers`` processes; the parent keeps the state."""
+    status_logger = get_status_logger()
+    context = multiprocessing.get_context("spawn")
+    log_queue = context.Queue()
+    log_forwarder = forward_worker_logs(log_queue)
+    config_path = get_config_manager().config_path
+    total = len(pending_units)
+    loop = asyncio.get_running_loop()
+    try:
+        with ProcessPoolExecutor(
+            max_workers=workers,
+            mp_context=context,
+            initializer=_worker_init,
+            initargs=(
+                source,
+                settings,
+                log_queue,
+                get_log_level(),
+                config_path,
+            ),
+        ) as pool:
+
+            async def _unit(index: int, unit_key: str) -> None:
+                async with files_lock:
+                    progress = state.file_progress.get(unit_key)
+                    progress = dict(progress) if progress is not None else None
+                try:
+                    result = await loop.run_in_executor(
+                        pool, _worker_process_unit, unit_key, progress, index, total
+                    )
+                except Exception as e:
+                    # The worker process itself failed (e.g. it was killed).
+                    status_logger.error(f"Failed processing {unit_key}: {e}")
+                    result = {
+                        "unit_key": unit_key,
+                        "error": str(e) or type(e).__name__,
+                        "completed": False,
+                        "progress": None,
+                        "processed_entries": 0,
+                        "written_records": 0,
+                        "retry_count": 0,
+                        "collect_cache_hits": 0,
+                    }
+                async with files_lock:
+                    _merge_unit_result(state, result)
+                    await _checkpoint_state_async(state)
+
+            await asyncio.gather(
+                *[_unit(index, key) for index, key in enumerate(pending_units, start=1)]
+            )
+    finally:
+        log_forwarder.stop()
+        log_queue.close()
 
 
 async def run_mass_eval(
@@ -1439,6 +1651,7 @@ async def run_mass_eval(
     collect_cache_file: str | None = None,
     cache_ttl_hours: int = MASS_EVAL_DEFAULT_CACHE_TTL_HOURS,
     max_parallel_files: int = DEFAULT_MAX_PARALLEL_FILES,
+    workers: int = 1,
 ) -> None:
     """Run a two-phase mass evaluation with checkpointing over the units of a source.
 
@@ -1455,6 +1668,9 @@ async def run_mass_eval(
         collect_cache_file: Persistent dedupe key file used in collect mode (None: none)
         cache_ttl_hours: Assessment cache TTL in hours (default: 30 days)
         max_parallel_files: Maximum number of units processed concurrently
+            (in one process, i.e. with ``workers`` 1)
+        workers: Number of processes that process units; with more than one,
+            each worker process handles one unit at a time
     """
     status_logger = get_status_logger()
     detail_logger = get_detail_logger()
@@ -1472,6 +1688,8 @@ async def run_mass_eval(
             raise ValueError(
                 f"Invalid max_parallel_files={max_parallel_files}; expected value >= 1."
             )
+        if workers < 1:
+            raise ValueError(f"Invalid workers={workers}; expected value >= 1.")
 
         query_dispatcher.set_cache_ttl_hours_override(cache_ttl_hours)
         status_logger.info(f"Assessment cache TTL set to {cache_ttl_hours}h")
@@ -1521,7 +1739,7 @@ async def run_mass_eval(
         status_logger.info(
             f"{run_name} mode={normalized_mode}, files_total={len(unit_keys)}, "
             f"files_pending={len(pending_units)}, max_concurrency={max_concurrency}, "
-            f"max_parallel_files={max_parallel_files}"
+            f"max_parallel_files={max_parallel_files}, workers={workers}"
         )
 
         files_lock = asyncio.Lock()
@@ -1576,11 +1794,34 @@ async def run_mass_eval(
                     status_logger.error(f"Failed processing {unit_key}: {e}")
                     detail_logger.exception(f"{run_name} file failure: {unit_key}: {e}")
 
-        with ProcessPoolExecutor(
-            max_workers=max_parallel_files,
-            mp_context=multiprocessing.get_context("spawn"),
-        ) as executor:
-            await asyncio.gather(*[_unit_task(key) for key in pending_units])
+        if workers > 1:
+            await _run_units_in_workers(
+                source,
+                pending_units,
+                state,
+                files_lock,
+                workers,
+                {
+                    "mode": normalized_mode,
+                    "retry_forever": retry_forever,
+                    "output_dir": output_root,
+                    "max_concurrency": max_concurrency,
+                    "state_path": state_path,
+                    "input_path": str(input_root),
+                    "cache_ttl_hours": cache_ttl_hours,
+                    "collect_cache_path": (
+                        collect_dedupe_cache.cache_path
+                        if collect_dedupe_cache is not None
+                        else None
+                    ),
+                },
+            )
+        else:
+            with ProcessPoolExecutor(
+                max_workers=max_parallel_files,
+                mp_context=multiprocessing.get_context("spawn"),
+            ) as executor:
+                await asyncio.gather(*[_unit_task(key) for key in pending_units])
 
         checkpoint_task.cancel()
         try:
@@ -1620,6 +1861,7 @@ async def _async_mass_eval_main(
     collect_cache_file: str | None = None,
     cache_ttl_hours: int = MASS_EVAL_DEFAULT_CACHE_TTL_HOURS,
     max_parallel_files: int = DEFAULT_MAX_PARALLEL_FILES,
+    workers: int = 1,
     require_identifier: bool = False,
 ) -> None:
     """Run massive two-phase BibTeX evaluation workflow with checkpointing.
@@ -1645,6 +1887,7 @@ async def _async_mass_eval_main(
         collect_cache_file=collect_cache_file,
         cache_ttl_hours=cache_ttl_hours,
         max_parallel_files=max_parallel_files,
+        workers=workers,
     )
 
 
