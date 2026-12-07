@@ -127,7 +127,6 @@ These provide authoritative yes/no decisions for journals they cover:
 | **UGC-CARE Delisted (Group II)** | Delisted journals | ~12 entries | Public UGC-CARE discontinued Group II delisted list |
 | **UGC-CARE Included from Clone Page (Group I)** | Included journals | ~80 entries | Left-side included journals from Group I clone-correction page |
 | **UGC-CARE Included from Clone Page (Group II)** | Included journals | ~114 entries | Left-side included journals from Group II clone-correction page |
-| **PredatoryJournals.org** | Predatory journals/publishers | 15,000+ entries | Curated lists from predatoryjournals.org |
 | **Algerian Ministry** | Predatory journal list | ~3,300 entries | Ministry of Higher Education predatory journals |
 | **Kscien Standalone Journals** | Predatory journals | 1,400+ entries | Individual predatory journals identified by Kscien |
 | **Kscien Publishers** | Predatory publishers | 1,200+ entries | Known predatory publishers |
@@ -163,7 +162,6 @@ Journal Query → [Curated Databases + Pattern Analyzers] → Combined Assessmen
                  ├─ Scopus (indexed journals)
                  ├─ Beall's List (predatory)
                  ├─ UGC-CARE discontinued lists
-                 ├─ PredatoryJournals.org
                  ├─ Kscien databases
                  ├─ CORE Conferences / CORE Journals
                  ├─ ACL Anthology (NLP venues)

@@ -197,7 +197,6 @@ class OutputFormatter:
             ("bealls", "Beall's List"),
             ("kscien_predatory_conferences", "Kscien Predatory Conferences"),
             ("kscien_standalone_journals", "Kscien Standalone Journals"),
-            ("predatoryjournals", "PredatoryJournals.com"),
             (
                 "ugc_care_included_from_clone_group1",
                 "UGC-CARE Included (Group I clone page)",
