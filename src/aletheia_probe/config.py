@@ -109,13 +109,16 @@ class DataSourceUrlConfig(BaseModel):
         "https://beallslist.net/standalone-journals/",
         description="URL for Beall's List standalone journals page",
     )
-    predatory_journals_fallback_url: str = Field(
-        "https://www.predatoryjournals.org/the-list/journals",
-        description="Fallback URL for predatory journals list",
+    # The predatoryjournals.org lists are public Google Sheets. The site that
+    # embedded them is gone (the domain is for sale since December 2026,
+    # #1273), so the sheets are addressed directly.
+    predatory_journals_sheet_url: str = Field(
+        "https://docs.google.com/spreadsheets/d/1Qa1lAlSbl7iiKddYINNsDB4wxI7uUA4IVseeLnCc5U4/export?format=csv",
+        description="URL (CSV export) of the predatoryjournals.org journals sheet",
     )
-    predatory_publishers_fallback_url: str = Field(
-        "https://www.predatoryjournals.org/the-list/publishers",
-        description="Fallback URL for predatory publishers list",
+    predatory_publishers_sheet_url: str = Field(
+        "https://docs.google.com/spreadsheets/d/1BHM4aJljhbOAzSpkX1kXDUEvy6vxREZu5WJaDH6M1Vk/export?format=csv",
+        description="URL (CSV export) of the predatoryjournals.org publishers sheet",
     )
     ugc_care_cloned_url: str = Field(
         "https://ugccare.unipune.ac.in/Apps1/User/Web/CloneJournalsNew",

@@ -4,7 +4,6 @@
 import asyncio
 import csv
 import io
-import re
 from datetime import datetime
 from typing import Any
 
@@ -32,28 +31,26 @@ class PredatoryJournalsSource(DataSource):
     """Data source for predatoryjournals.org lists.
 
     Fetches both the predatory journals list and the predatory publishers list
-    from predatoryjournals.org Google Sheets exports.
+    of predatoryjournals.org from the CSV exports of their Google Sheets.
     """
 
     def __init__(self) -> None:
         """Initialize the PredatoryJournalsSource.
 
-        Sets up URLs for both journals and publishers Google Sheets exports.
+        The CSV export URLs of both Google Sheets come from the configuration.
+        They are not read from a web page: the site that embedded the sheets
+        is gone, and whoever owned its domain would decide what is imported
+        (#1273).
         """
-        # Load URLs from configuration
         config = get_config_manager().load_config()
-        # Google Sheets CSV export URLs
-        # Format: https://docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=csv&gid={GID}
         self.sources = {
             "journals": {
                 "name": "Predatory Journals List 2025",
-                "url": None,  # Will be set after discovering the sheet
-                "fallback_url": config.data_source_urls.predatory_journals_fallback_url,
+                "url": config.data_source_urls.predatory_journals_sheet_url,
             },
             "publishers": {
                 "name": "Predatory Publishers List 2025",
-                "url": None,  # Will be set after discovering the sheet
-                "fallback_url": config.data_source_urls.predatory_publishers_fallback_url,
+                "url": config.data_source_urls.predatory_publishers_sheet_url,
             },
         }
         self.timeout = ClientTimeout(total=DEFAULT_TIMEOUT)
@@ -108,10 +105,10 @@ class PredatoryJournalsSource(DataSource):
 
         async with ClientSession(timeout=self.timeout, trust_env=True) as session:
             for sheet_type in ("journals", "publishers"):
-                page_url = str(self.sources[sheet_type]["fallback_url"])
+                csv_url = str(self.sources[sheet_type]["url"])
                 try:
                     entries = await self._fetch_google_sheet(
-                        session, sheet_type, page_url
+                        session, sheet_type, csv_url
                     )
                 except (ClientError, asyncio.TimeoutError, ValueError) as e:
                     status_logger.error(
@@ -140,72 +137,29 @@ class PredatoryJournalsSource(DataSource):
         return unique_entries
 
     async def _fetch_google_sheet(
-        self, session: ClientSession, sheet_type: str, page_url: str
+        self, session: ClientSession, sheet_type: str, csv_url: str
     ) -> list[dict[str, Any]]:
-        """Fetch and parse Google Sheet data.
+        """Fetch and parse one Google Sheet.
 
         Args:
             session: HTTP session
             sheet_type: Type of sheet ('journals' or 'publishers')
-            page_url: URL of the page containing the Google Sheet
+            csv_url: CSV export URL of the sheet
 
         Returns:
             List of parsed entries
 
         Raises:
-            ValueError: If the sheet URL cannot be discovered, the sheet
-                answers with an HTTP status other than 200, or its CSV
-                cannot be parsed
+            ValueError: If the sheet answers with an HTTP status other than
+                200 or its CSV cannot be parsed
             ClientError: On a network error
             asyncio.TimeoutError: On a timeout
         """
-        csv_url = await self._discover_sheet_url(session, page_url)
-        if not csv_url:
-            raise ValueError(f"no {sheet_type} sheet URL found on {page_url}")
-
         async with session.get(csv_url) as response:
             if response.status != 200:
                 raise ValueError(f"HTTP {response.status} from the {sheet_type} sheet")
             csv_content = await response.text()
         return self._parse_csv(csv_content, sheet_type)
-
-    async def _discover_sheet_url(
-        self, session: ClientSession, page_url: str
-    ) -> str | None:
-        """Discover the Google Sheets CSV export URL from the page.
-
-        Args:
-            session: HTTP session
-            page_url: URL of the page containing the embedded sheet
-
-        Returns:
-            CSV export URL if found, None otherwise
-        """
-        try:
-            async with session.get(page_url) as response:
-                if response.status == 200:
-                    html = await response.text()
-
-                    # Look for Google Sheets URLs in the HTML
-                    # Pattern for embedded Google Sheets
-                    sheet_pattern = (
-                        r"https://docs\.google\.com/spreadsheets/d/([a-zA-Z0-9-_]+)"
-                    )
-                    matches = re.findall(sheet_pattern, html)
-
-                    if matches:
-                        sheet_id = matches[0]
-                        # Convert to CSV export URL
-                        csv_url = f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=csv"
-                        detail_logger.info(f"Discovered Google Sheet: {csv_url}")
-                        return csv_url
-
-        except (ClientError, asyncio.TimeoutError) as e:
-            status_logger.error(
-                f"    {self.get_name()}: Error discovering sheet URL - {describe_exception(e)}"
-            )
-
-        return None
 
     def _parse_csv(self, csv_content: str, sheet_type: str) -> list[dict[str, Any]]:
         """Parse CSV content into journal/publisher entries.

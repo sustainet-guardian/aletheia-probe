@@ -191,6 +191,12 @@ backends:
 **Configuration**:
 - `cache_ttl_hours`: How long cached predatory journal list data remains valid before requiring re-sync. Default is 720 hours (30 days). The predatoryjournals.org lists are community-maintained and updated monthly, so longer cache periods are appropriate.
 
+**Related URL settings**:
+- `data_source_urls.predatory_journals_sheet_url`: CSV export of the journals sheet
+- `data_source_urls.predatory_publishers_sheet_url`: CSV export of the publishers sheet
+
+The lists are public Google Sheets; the site predatoryjournals.org that embedded them is gone (the domain is for sale since December 2026), so the tool loads the sheets directly (#1273).
+
 See `src/aletheia_probe/backends/predatoryjournals.py`
 
 ### UGC-CARE Discontinued Lists Backends

@@ -20,14 +20,16 @@ class TestPredatoryJournalsSource:
     @pytest.fixture
     def source(self):
         """Create a PredatoryJournalsSource instance."""
-        with patch("aletheia_probe.config.get_config_manager") as mock_config_manager:
+        with patch(
+            "aletheia_probe.updater.sources.predatoryjournals.get_config_manager"
+        ) as mock_config_manager:
             mock_config = Mock()
             mock_config.data_source_urls = Mock()
-            mock_config.data_source_urls.predatory_journals_fallback_url = (
-                "https://www.predatoryjournals.org/the-list/journals"
+            mock_config.data_source_urls.predatory_journals_sheet_url = (
+                "https://docs.google.com/spreadsheets/d/JOURNALS/export?format=csv"
             )
-            mock_config.data_source_urls.predatory_publishers_fallback_url = (
-                "https://www.predatoryjournals.org/the-list/publishers"
+            mock_config.data_source_urls.predatory_publishers_sheet_url = (
+                "https://docs.google.com/spreadsheets/d/PUBLISHERS/export?format=csv"
             )
             mock_config_manager.return_value.load_config.return_value = mock_config
 
@@ -154,14 +156,7 @@ class TestPredatoryJournalsSource:
         mock_csv_data = "Journal Name,ISSN\nTest Journal,1234-5679\n"
         mock_session = Mock()
 
-        with (
-            patch.object(
-                source,
-                "_discover_sheet_url",
-                return_value="https://example.com/sheet.csv",
-            ),
-            patch.object(source, "_parse_csv", return_value=[{"name": "test"}]),
-        ):
+        with patch.object(source, "_parse_csv", return_value=[{"name": "test"}]):
             # Mock aiohttp response
             mock_response = AsyncMock()
             mock_response.status = 200
@@ -181,119 +176,8 @@ class TestPredatoryJournalsSource:
             assert result[0]["name"] == "test"
 
     @pytest.mark.asyncio
-    async def test_fetch_google_sheet_no_url_discovered(self, source):
-        """Test _fetch_google_sheet when no URL is discovered."""
-        mock_session = Mock()
-
-        with (
-            patch.object(source, "_discover_sheet_url", return_value=None),
-            pytest.raises(ValueError, match="no journals sheet URL"),
-        ):
-            await source._fetch_google_sheet(
-                mock_session, "journals", "https://example.com"
-            )
-
-    @pytest.mark.asyncio
     async def test_fetch_google_sheet_http_error(self, source):
         """Test _fetch_google_sheet with HTTP error."""
-        mock_session = Mock()
-
-        with patch.object(
-            source, "_discover_sheet_url", return_value="https://example.com/sheet.csv"
-        ):
-            # Mock HTTP 404 response
-            mock_response = AsyncMock()
-            mock_response.status = 404
-
-            # Properly mock async context manager - session.get() returns context manager
-            mock_context_manager = Mock()
-            mock_context_manager.__aenter__ = AsyncMock(return_value=mock_response)
-            mock_context_manager.__aexit__ = AsyncMock(return_value=None)
-            mock_session.get = Mock(return_value=mock_context_manager)
-
-            with pytest.raises(ValueError, match="HTTP 404"):
-                await source._fetch_google_sheet(
-                    mock_session, "journals", "https://example.com"
-                )
-
-    @pytest.mark.asyncio
-    async def test_fetch_google_sheet_timeout(self, source):
-        """Test _fetch_google_sheet with timeout."""
-        mock_session = Mock()
-
-        with patch.object(
-            source, "_discover_sheet_url", side_effect=asyncio.TimeoutError()
-        ):
-            with pytest.raises(asyncio.TimeoutError):
-                await source._fetch_google_sheet(
-                    mock_session, "journals", "https://example.com"
-                )
-
-    @pytest.mark.asyncio
-    async def test_fetch_google_sheet_exception(self, source):
-        """Test _fetch_google_sheet with general exception."""
-        mock_session = Mock()
-
-        with patch.object(
-            source, "_discover_sheet_url", side_effect=ClientError("Network error")
-        ):
-            with pytest.raises(ClientError):
-                await source._fetch_google_sheet(
-                    mock_session, "journals", "https://example.com"
-                )
-
-    @pytest.mark.asyncio
-    async def test_discover_sheet_url_success(self, source):
-        """Test successful _discover_sheet_url."""
-        mock_session = Mock()
-        mock_html = """
-        <html>
-        <body>
-        <iframe src="https://docs.google.com/spreadsheets/d/1ABCDEFGhijklmnop123456789/edit#gid=0"></iframe>
-        </body>
-        </html>
-        """
-
-        # Mock aiohttp response
-        mock_response = AsyncMock()
-        mock_response.status = 200
-        mock_response.text = AsyncMock(return_value=mock_html)
-
-        # Properly mock async context manager - session.get() returns context manager
-        mock_context_manager = Mock()
-        mock_context_manager.__aenter__ = AsyncMock(return_value=mock_response)
-        mock_context_manager.__aexit__ = AsyncMock(return_value=None)
-        mock_session.get = Mock(return_value=mock_context_manager)
-
-        result = await source._discover_sheet_url(mock_session, "https://example.com")
-
-        expected_url = "https://docs.google.com/spreadsheets/d/1ABCDEFGhijklmnop123456789/export?format=csv"
-        assert result == expected_url
-
-    @pytest.mark.asyncio
-    async def test_discover_sheet_url_no_match(self, source):
-        """Test _discover_sheet_url when no Google Sheet URL is found."""
-        mock_session = Mock()
-        mock_html = "<html><body>No sheets here</body></html>"
-
-        # Mock aiohttp response
-        mock_response = AsyncMock()
-        mock_response.status = 200
-        mock_response.text = AsyncMock(return_value=mock_html)
-
-        # Properly mock async context manager - session.get() returns context manager
-        mock_context_manager = Mock()
-        mock_context_manager.__aenter__ = AsyncMock(return_value=mock_response)
-        mock_context_manager.__aexit__ = AsyncMock(return_value=None)
-        mock_session.get = Mock(return_value=mock_context_manager)
-
-        result = await source._discover_sheet_url(mock_session, "https://example.com")
-
-        assert result is None
-
-    @pytest.mark.asyncio
-    async def test_discover_sheet_url_http_error(self, source):
-        """Test _discover_sheet_url with HTTP error."""
         mock_session = Mock()
 
         # Mock HTTP 404 response
@@ -306,23 +190,32 @@ class TestPredatoryJournalsSource:
         mock_context_manager.__aexit__ = AsyncMock(return_value=None)
         mock_session.get = Mock(return_value=mock_context_manager)
 
-        result = await source._discover_sheet_url(mock_session, "https://example.com")
-
-        assert result is None
-
-    @pytest.mark.asyncio
-    async def test_discover_sheet_url_exception(self, source):
-        """Test _discover_sheet_url with exception."""
-        mock_session = Mock()
-
-        with patch.object(
-            mock_session, "get", side_effect=ClientError("Network error")
-        ):
-            result = await source._discover_sheet_url(
-                mock_session, "https://example.com"
+        with pytest.raises(ValueError, match="HTTP 404"):
+            await source._fetch_google_sheet(
+                mock_session, "journals", "https://example.com"
             )
 
-            assert result is None
+    @pytest.mark.asyncio
+    async def test_fetch_google_sheet_timeout(self, source):
+        """Test _fetch_google_sheet with timeout."""
+        mock_session = Mock()
+
+        mock_session.get = Mock(side_effect=asyncio.TimeoutError())
+        with pytest.raises(asyncio.TimeoutError):
+            await source._fetch_google_sheet(
+                mock_session, "journals", "https://example.com"
+            )
+
+    @pytest.mark.asyncio
+    async def test_fetch_google_sheet_exception(self, source):
+        """Test _fetch_google_sheet with general exception."""
+        mock_session = Mock()
+
+        mock_session.get = Mock(side_effect=ClientError("Network error"))
+        with pytest.raises(ClientError):
+            await source._fetch_google_sheet(
+                mock_session, "journals", "https://example.com"
+            )
 
     def test_parse_csv_success(self, source):
         """Test successful CSV parsing."""
@@ -456,10 +349,10 @@ class TestPredatoryJournalsSource:
         assert source.sources["journals"]["name"] == "Predatory Journals List 2025"
         assert source.sources["publishers"]["name"] == "Predatory Publishers List 2025"
         assert (
-            source.sources["journals"]["fallback_url"]
-            == "https://www.predatoryjournals.org/the-list/journals"
+            source.sources["journals"]["url"]
+            == "https://docs.google.com/spreadsheets/d/JOURNALS/export?format=csv"
         )
         assert (
-            source.sources["publishers"]["fallback_url"]
-            == "https://www.predatoryjournals.org/the-list/publishers"
+            source.sources["publishers"]["url"]
+            == "https://docs.google.com/spreadsheets/d/PUBLISHERS/export?format=csv"
         )
