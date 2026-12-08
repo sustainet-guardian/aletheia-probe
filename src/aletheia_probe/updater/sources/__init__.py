@@ -14,7 +14,6 @@ from .kscien_generic import KscienGenericSource
 from .kscien_hijacked_journals import KscienHijackedJournalsSource
 from .kscien_publishers import KscienPublishersSource
 from .kscien_standalone_journals import KscienStandaloneJournalsSource
-from .predatoryjournals import PredatoryJournalsSource
 from .pubmed import PubMedNLMSource
 from .retraction_watch import RetractionWatchSource
 from .scopus import ScopusSource
@@ -42,7 +41,6 @@ __all__ = [
     "KscienHijackedJournalsSource",
     "KscienPublishersSource",
     "KscienStandaloneJournalsSource",
-    "PredatoryJournalsSource",
     "PubMedNLMSource",
     "RetractionWatchSource",
     "ScopusSource",

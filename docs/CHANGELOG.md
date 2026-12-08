@@ -87,6 +87,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Removed the `predatoryjournals` backend and its data source (predatoryjournals.org). The list is run anonymously and publishes no criteria for listing a journal or publisher; its journals sheet lists the journals of large open-access publishers by name (MDPI titles such as Sensors and Entropy, 181 titles "Frontiers in …"), and its publishers sheet lists MDPI, Frontiers and Hindawi. In the arXiv 2601 test data it matched 3,916 cited entries, 3,822 of which the other backends assessed as `legitimate`; only 100 also matched another predatory list. Since December 2026 the site's domain is for sale (#1273). The settings `data_source_urls.predatory_journals_fallback_url` and `data_source_urls.predatory_publishers_fallback_url` are gone. An existing cache keeps the list's rows: no backend reads them, but the acronym resolution still counts them as predatory listings, and cached assessments still contain the backend's results; delete the cache database and run `aletheia-probe sync` again (#1275).
 - Removed the unused modules `abbreviation_learner` and `batch_acronym_processor` and the venue name comparison helpers `normalize_for_comparison`, `are_conference_names_equivalent` and `are_variants_of_same_venue` from `aletheia_probe.normalizer`. Nothing in the tool called them any more since the self-learning (#1159) and the CLI candidate workflow (#1160) were removed; acronym datasets are built with `ap-acronym`, and names are matched by `venue_key`.
 
 ### Notes

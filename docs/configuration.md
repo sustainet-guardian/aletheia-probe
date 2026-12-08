@@ -176,23 +176,6 @@ backends:
 
 This backend has no backend-specific `config` options.
 
-### PredatoryJournals.com Backend
-
-```yaml
-backends:
-  predatoryjournals:
-    enabled: true
-    weight: 0.9
-    timeout: 5
-    config:
-      cache_ttl_hours: 720  # 30 days - monthly cache for community lists
-```
-
-**Configuration**:
-- `cache_ttl_hours`: How long cached predatory journal list data remains valid before requiring re-sync. Default is 720 hours (30 days). The predatoryjournals.org lists are community-maintained and updated monthly, so longer cache periods are appropriate.
-
-See `src/aletheia_probe/backends/predatoryjournals.py`
-
 ### UGC-CARE Discontinued Lists Backends
 
 ```yaml

@@ -109,14 +109,6 @@ class DataSourceUrlConfig(BaseModel):
         "https://beallslist.net/standalone-journals/",
         description="URL for Beall's List standalone journals page",
     )
-    predatory_journals_fallback_url: str = Field(
-        "https://www.predatoryjournals.org/the-list/journals",
-        description="Fallback URL for predatory journals list",
-    )
-    predatory_publishers_fallback_url: str = Field(
-        "https://www.predatoryjournals.org/the-list/publishers",
-        description="Fallback URL for predatory publishers list",
-    )
     ugc_care_cloned_url: str = Field(
         "https://ugccare.unipune.ac.in/Apps1/User/Web/CloneJournalsNew",
         description="URL for UGC-CARE Group-I cloned journals page",

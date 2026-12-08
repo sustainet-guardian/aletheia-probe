@@ -129,14 +129,14 @@ def resolver(isolated_test_cache: Path) -> AcronymResolver:
     AcronymCache(isolated_test_cache).import_dataset(DATASET)
     add_listing(
         isolated_test_cache,
-        "predatoryjournals",
+        "bealls",
         "Acta Advances in Agricultural Sciences (AAAS)",
         "predatory",
     )
     # Same venue as the dataset's: no conflict
     add_listing(
         isolated_test_cache,
-        "predatoryjournals",
+        "bealls",
         "International Conference on Machine Learning (ICML)",
         "predatory",
     )
@@ -188,7 +188,7 @@ def test_acronym_of_a_predatory_listing_is_not_resolved(
     assert resolution.venue is None
     assert resolution.note == (
         "Acronym 'AAAS' not resolved: predatory lists use it for another venue: "
-        "'Acta Advances in Agricultural Sciences (AAAS)' (predatoryjournals)"
+        "'Acta Advances in Agricultural Sciences (AAAS)' (bealls)"
     )
 
 
