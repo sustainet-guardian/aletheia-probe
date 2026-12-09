@@ -9,7 +9,7 @@ import pytest
 
 from aletheia_probe.cache import IdentifierClaims
 from aletheia_probe.dispatcher import QueryDispatcher
-from aletheia_probe.enums import AssessmentType, EvidenceType
+from aletheia_probe.enums import AssessmentType, EvidenceType, IssnOrigin
 from aletheia_probe.fallback_chain import QueryFallbackChain
 from aletheia_probe.models import (
     AssessmentResult,
@@ -829,6 +829,10 @@ class TestQueryDispatcher:
         assert enriched.normalized_venue is not None
         assert enriched.normalized_venue.issn == "0028-0836"
         assert enriched.normalized_venue.eissn == "1476-4687"
+        assert enriched.normalized_venue.identifier_origins == {
+            "0028-0836": IssnOrigin.NAME,
+            "1476-4687": IssnOrigin.NAME,
+        }
 
     @pytest.mark.asyncio
     async def test_enrich_query_identifiers_resolves_and_persists(self, dispatcher):
@@ -863,6 +867,9 @@ class TestQueryDispatcher:
         assert enriched.normalized_venue is not None
         assert enriched.normalized_venue.issn == "0028-0836"
         assert enriched.normalized_venue.eissn == "1476-4687"
+        assert set(enriched.normalized_venue.identifier_origins.values()) == {
+            IssnOrigin.NAME
+        }
 
     @pytest.mark.asyncio
     async def test_enrich_query_identifiers_skips_conflicting_claims(self, dispatcher):

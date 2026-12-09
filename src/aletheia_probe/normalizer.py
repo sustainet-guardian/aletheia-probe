@@ -6,6 +6,7 @@ import re
 import unicodedata
 from typing import NamedTuple
 
+from .enums import IssnOrigin
 from .logging_config import get_detail_logger
 from .models import NormalizedVenueInput, QueryInput, VenueType
 
@@ -249,6 +250,11 @@ class InputNormalizer:
                 venue_type=VenueType.UNKNOWN,
                 aliases=aliases,
                 input_identifiers=identifiers,
+                identifier_origins={
+                    identifiers[slot]: IssnOrigin.CITATION
+                    for slot in ("issn", "eissn")
+                    if identifiers.get(slot)
+                },
             ),
         )
 

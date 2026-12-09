@@ -545,6 +545,7 @@ def _build_minimal_record(
         "venue_type": entry.venue_type.value,
         "issn": entry.issn,
         "eissn": getattr(entry, "eissn", None),
+        "issn_origins": {},
         "doi": entry.doi,
         "state": entry.state,
         "state_reason": entry.state_reason,
@@ -560,47 +561,6 @@ def _build_minimal_record(
         "backend_results": [],
         "reasoning": None,
     }
-
-
-def _enrich_issn_from_backends(
-    entry_issn: str | None,
-    entry_eissn: str | None,
-    backend_results: list[Any],
-) -> tuple[str | None, str | None]:
-    """Return (issn, eissn) enriched from backend discoveries when input had none.
-
-    Priority: CrossRef (distinguishes print/electronic) → OpenAlex.
-    Input values are returned unchanged if already set.
-    """
-    issn = entry_issn
-    eissn = entry_eissn
-
-    for result in backend_results:
-        if result.status != BackendStatus.FOUND:
-            continue
-        data = result.data or {}
-
-        if result.backend_name == "crossref_analyzer":
-            issn_types = (data.get("crossref_data") or {}).get("issn-type", [])
-            for issn_entry in issn_types:
-                value = issn_entry.get("value")
-                if not value:
-                    continue
-                if issn_entry.get("type") == "print" and not issn:
-                    issn = value
-                elif issn_entry.get("type") == "electronic" and not eissn:
-                    eissn = value
-            if issn or eissn:
-                break
-
-        elif result.backend_name == "openalex_analyzer":
-            oa = data.get("openalex_data") or {}
-            issns = oa.get("issns") or []
-            if not issn and issns:
-                issn = issns[0]
-            # openalex doesn't distinguish print/electronic, skip eissn
-
-    return issn, eissn
 
 
 def _build_assess_record(
@@ -627,10 +587,6 @@ def _build_assess_record(
 
     has_conflict = predatory_votes > 0 and legitimate_votes > 0
 
-    enriched_issn, enriched_eissn = _enrich_issn_from_backends(
-        entry.issn, getattr(entry, "eissn", None), backend_results
-    )
-
     predatory_list_hits = [
         result.backend_name
         for result in backend_results
@@ -646,8 +602,13 @@ def _build_assess_record(
         "entry_key": entry.key,
         "venue_raw": entry.journal_name,
         "venue_type": entry.venue_type.value,
-        "issn": enriched_issn,
-        "eissn": enriched_eissn,
+        # As given in the entry; the ISSNs the backends got, also those of
+        # its DOI or found through the venue name, are in issn_origins (#1281)
+        "issn": entry.issn,
+        "eissn": getattr(entry, "eissn", None),
+        "issn_origins": {
+            issn: origin.value for issn, origin in assessment.issn_origins.items()
+        },
         "doi": entry.doi,
         "state": "assessed",
         "state_reason": None,

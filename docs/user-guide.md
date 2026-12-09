@@ -451,8 +451,13 @@ Structured data suitable for programmatic processing:
 
 `list_matches` has one item for each list (`evidence_type` `predatory_list`
 or `legitimate_list`) that holds the venue. `strategy` says how it was
-matched: `issn`, `normalized_name` (exact name), `venue_key` (name without
+matched: `issn` (an ISSN of the citation or of its DOI), `name_issn` (an
+ISSN the tool found through the venue name, so the name is the only
+evidence), `normalized_name` (exact name), `venue_key` (name without
 edition, year and acronym) or `aliases` (shortened forms of the name).
+A `name_issn` match has at most the confidence of a name match (0.95), not
+the 1.0 of an ISSN match. The same applies to `successful_strategy` in
+`backend_results`.
 `entries` lists every entry of that list the lookup matched. A list says the
 same about all of its entries and counts as one vote, however many entries
 match; the order of the entries has no meaning. The same field is in the
@@ -691,6 +696,7 @@ Key behavior:
    - Crossref/OpenAlex checks are always attempted during normalization/lookup enrichment.
    - External API failures are non-fatal (execution continues), but unresolved ISSN mappings are not promoted to strong candidates.
    - An ISSN resolved by name through OpenAlex is used for that assessment only and never written to the cache, so the result of an input does not depend on earlier assessments.
+   - Every ISSN given to the backends carries its origin: `citation`, `doi` or `name` (found through the venue name, by the lookup, by the identifier claims of cached list entries, or by OpenAlex). A match through an ISSN of origin `name` is reported as `name_issn` and scored as a name match. The records of `json` list the ISSNs with their origin in `issn_origins`; their `issn` and `eissn` fields hold the values of the entry only.
 
 4. **Venue of the cited DOI** (`bibtex`, `json`)
    - For a journal entry with a DOI, the tool asks OpenAlex for the venue of the cited work (up to 50 DOIs per request), and Crossref for DOIs that OpenAlex does not know or knows only in a repository such as arXiv. `OPENALEX_MODE` and `CROSSREF_MODE` select the API or the local platform.

@@ -16,6 +16,7 @@ from .backend_exceptions import RateLimitError
 from .backends.crossref_analyzer import create_crossref_client
 from .cache.doi_venue_cache import DoiVenueCache
 from .config import get_config_manager
+from .enums import IssnOrigin
 from .logging_config import get_detail_logger, get_status_logger
 from .models import DoiVenue, QueryInput, VenueType
 from .openalex import create_openalex_client
@@ -247,5 +248,8 @@ def apply_doi_venue(query_input: QueryInput, venue: DoiVenue | None) -> None:
             identifiers["issn"] = issn
         elif not identifiers.get("eissn"):
             identifiers["eissn"] = issn
+        else:
+            continue
+        normalized.identifier_origins[issn] = IssnOrigin.DOI
     normalized.issn = identifiers.get("issn")
     normalized.eissn = identifiers.get("eissn")

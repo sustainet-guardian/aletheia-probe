@@ -11,6 +11,7 @@ from typing import Any
 from .acronym_resolution import AcronymResolution, AcronymResolver
 from .backends.base import Backend, get_backend_registry
 from .cache import JournalCache, custom_list_manager
+from .confidence_utils import MatchQuality, calculate_base_confidence
 from .config import get_config_manager
 from .constants import (
     ACRONYM_CONFIDENCE_FACTOR,
@@ -19,8 +20,8 @@ from .constants import (
     CONFIDENCE_THRESHOLD_LOW,
 )
 from .cross_validation import get_cross_validation_registry
-from .enums import AssessmentType, EvidenceType
-from .fallback_chain import QueryFallbackChain
+from .enums import AssessmentType, EvidenceType, IssnOrigin
+from .fallback_chain import FallbackStrategy, QueryFallbackChain
 from .logging_config import get_detail_logger, get_status_logger
 from .lookup import VenueLookupService
 from .models import (
@@ -44,6 +45,66 @@ class EvidenceClassification:
     predatory_list: list[BackendResult]
     legitimate_list: list[BackendResult]
     heuristic: list[BackendResult]
+
+
+def issn_origins(query_input: QueryInput) -> dict[str, IssnOrigin]:
+    """The ISSNs of the query, each with its origin.
+
+    An ISSN without a recorded origin (a query built without the dispatcher,
+    e.g. in a test) counts as given in the citation.
+    """
+    venue = query_input.normalized_venue
+    if venue is None:
+        return {}
+    return {
+        value: venue.identifier_origins.get(value, IssnOrigin.CITATION)
+        for value in (venue.issn, venue.eissn)
+        if value
+    }
+
+
+def mark_name_issn_match(
+    result: BackendResult, query_input: QueryInput
+) -> BackendResult:
+    """Report a match through an ISSN found by the venue name as such (#1281).
+
+    A backend matches the ISSN slots of the query and reports ``issn`` or
+    ``eissn``. If the ISSN it used was found through the venue name, the name
+    is the only evidence: the strategy becomes ``name_issn`` and the confidence
+    is at most that of a name match.
+    """
+    venue = query_input.normalized_venue
+    if (
+        venue is None
+        or result.status != BackendStatus.FOUND
+        or result.successful_strategy
+        not in (FallbackStrategy.ISSN, FallbackStrategy.EISSN)
+    ):
+        return result
+    # A backend without a value in the slot of its strategy uses the other one.
+    used = (
+        venue.issn or venue.eissn
+        if result.successful_strategy == FallbackStrategy.ISSN
+        else venue.eissn or venue.issn
+    )
+    if used is None or venue.identifier_origins.get(used) != IssnOrigin.NAME:
+        return result
+    # The strategy is read from the chain whenever a result is validated, so
+    # the successful attempt itself is relabelled; what was tried is kept.
+    chain = result.fallback_chain.model_copy(deep=True)
+    for attempt in chain.attempts:
+        if attempt.success:
+            attempt.strategy = FallbackStrategy.NAME_ISSN
+            break
+    return result.model_copy(
+        update={
+            "fallback_chain": chain,
+            "successful_strategy": FallbackStrategy.NAME_ISSN,
+            "confidence": min(
+                result.confidence, calculate_base_confidence(MatchQuality.EXACT_NAME)
+            ),
+        }
+    )
 
 
 class QueryDispatcher:
@@ -264,6 +325,15 @@ class QueryDispatcher:
         if consistency_errors:
             failure_reason = "; ".join(sorted(set(consistency_errors)))
 
+        # An ISSN the input does not give was resolved from the venue name.
+        identifier_origins = (
+            dict(query_input.normalized_venue.identifier_origins)
+            if query_input.normalized_venue
+            else {}
+        )
+        for value in (selected_issn, selected_eissn):
+            if value and value not in query_identifiers.values():
+                identifier_origins[value] = IssnOrigin.NAME
         normalized_venue = NormalizedVenueInput(
             original_text=lookup_result.raw_input,
             venue_type=requested_venue_type,
@@ -274,6 +344,7 @@ class QueryDispatcher:
             aliases=lookup_result.aliases,
             input_identifiers=query_identifiers,
             doi_venue_conflict=doi_venue_conflict,
+            identifier_origins=identifier_origins,
         )
         return normalized_venue, failure_reason
 
@@ -308,6 +379,7 @@ class QueryDispatcher:
                 query_input.normalized_venue
                 and query_input.normalized_venue.doi_venue_conflict
             ),
+            issn_origins=issn_origins(query_input),
         )
 
     async def _enrich_query_identifiers(self, query_input: QueryInput) -> QueryInput:
@@ -342,16 +414,7 @@ class QueryDispatcher:
             self.detail_logger.debug(
                 f"Using cached identifiers for '{normalized_name}': {cache_ids}"
             )
-            return query_input.model_copy(
-                update={
-                    "normalized_venue": normalization.model_copy(
-                        update={
-                            "issn": cache_ids.get("issn") or normalization.issn,
-                            "eissn": cache_ids.get("eissn") or normalization.eissn,
-                        }
-                    )
-                }
-            )
+            return self._with_name_issns(query_input, cache_ids)
 
         resolved = await self._resolve_identifiers_from_openalex(query_input)
         if not resolved:
@@ -371,12 +434,29 @@ class QueryDispatcher:
         self.status_logger.info(
             f"Resolved ISSN via OpenAlex for '{query_input.raw_input}': {identifiers_update}"
         )
+        return self._with_name_issns(query_input, identifiers_update)
+
+    @staticmethod
+    def _with_name_issns(
+        query_input: QueryInput, identifiers: dict[str, str]
+    ) -> QueryInput:
+        """The query with ISSNs found through the venue name in its empty slots."""
+        normalization = query_input.normalized_venue
+        if normalization is None:
+            return query_input
+        issn = normalization.issn or identifiers.get("issn")
+        eissn = normalization.eissn or identifiers.get("eissn")
+        origins = dict(normalization.identifier_origins)
+        for value in (issn, eissn):
+            if value and value not in origins:
+                origins[value] = IssnOrigin.NAME
         return query_input.model_copy(
             update={
                 "normalized_venue": normalization.model_copy(
                     update={
-                        "issn": identifiers_update.get("issn") or normalization.issn,
-                        "eissn": identifiers_update.get("eissn") or normalization.eissn,
+                        "issn": issn,
+                        "eissn": eissn,
+                        "identifier_origins": origins,
                     }
                 )
             }
@@ -910,7 +990,7 @@ class QueryDispatcher:
                 )
                 backend_results.append(error_result)
 
-        return backend_results
+        return [mark_name_issn_match(r, query_input) for r in backend_results]
 
     async def _query_backend_with_timing(
         self, backend: Backend, query_input: QueryInput, timeout: int
@@ -975,6 +1055,18 @@ class QueryDispatcher:
         return False
 
     def _calculate_assessment(
+        self,
+        query_input: QueryInput,
+        backend_results: list[BackendResult],
+        processing_time: float,
+    ) -> AssessmentResult:
+        """Assess the backend results; the result names the ISSNs and their origin."""
+        result = self._assess_backend_results(
+            query_input, backend_results, processing_time
+        )
+        return result.model_copy(update={"issn_origins": issn_origins(query_input)})
+
+    def _assess_backend_results(
         self,
         query_input: QueryInput,
         backend_results: list[BackendResult],

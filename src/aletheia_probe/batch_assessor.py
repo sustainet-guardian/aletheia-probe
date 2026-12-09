@@ -11,7 +11,7 @@ from .article_retraction_checker import ArticleRetractionChecker
 from .bibtex_parser import BibtexParser
 from .dispatcher import query_dispatcher
 from .doi_venues import DoiVenueResolver, apply_doi_venue, normalize_doi
-from .enums import AssessmentType
+from .enums import AssessmentType, IssnOrigin
 from .logging_config import get_detail_logger, get_status_logger
 from .models import (
     VENUE_TYPE_EMOJI,
@@ -357,6 +357,9 @@ class BibtexBatchAssessor:
                 identifiers["issn"] = issn
             elif not identifiers.get("eissn"):
                 identifiers["eissn"] = issn
+            else:
+                continue
+            venue.identifier_origins[issn] = IssnOrigin.CITATION
         venue.issn = identifiers.get("issn")
         venue.eissn = identifiers.get("eissn")
 

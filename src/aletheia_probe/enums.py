@@ -38,6 +38,14 @@ class BackendType(str, Enum):
     QUALITY_INDICATOR = "quality_indicator"
 
 
+class IssnOrigin(str, Enum):
+    """Where an ISSN of a query comes from."""
+
+    CITATION = "citation"  # given in the citation (BibTeX field or input text)
+    DOI = "doi"  # of the venue of the cited work's DOI
+    NAME = "name"  # found through the venue name
+
+
 class EvidenceType(str, Enum):
     """Types of evidence provided by backends for classification purposes."""
 
