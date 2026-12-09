@@ -13,7 +13,7 @@ from ..enums import AssessmentType, EvidenceType
 from ..fallback_chain import FallbackStrategy, QueryFallbackChain
 from ..fallback_executor import automatic_fallback
 from ..logging_config import get_detail_logger, get_status_logger
-from ..models import BackendResult, BackendStatus, QueryInput
+from ..models import BackendResult, BackendStatus, ListMatchEntry, QueryInput
 from ..normalizer import venue_key
 from ..retry_utils import async_retry_with_backoff
 from ..updater.sources.doaj import DOAJSource
@@ -28,6 +28,14 @@ status_logger = get_status_logger()
 
 # DOAJ title search results considered per query
 DOAJ_SEARCH_PAGE_SIZE = 10
+
+
+def _publisher_name(publisher: Any) -> str | None:
+    """Publisher name of a DOAJ record: a string or an object with a name."""
+    if isinstance(publisher, dict):
+        name = publisher.get("name")
+        return str(name) if name else None
+    return str(publisher) if publisher else None
 
 
 class DOAJBackend(ApiBackendWithCache, FallbackStrategyMixin):
@@ -265,6 +273,17 @@ class DOAJBackend(ApiBackendWithCache, FallbackStrategyMixin):
                 "doaj_subjects": [s.get("term") for s in bibjson.get("subject", [])],
                 "doaj_url": bibjson.get("ref", {}).get("journal"),
                 "match_confidence": confidence,
+                "candidates": [
+                    ListMatchEntry(
+                        name=str(bibjson.get("title") or ""),
+                        issn=bibjson.get("pissn"),
+                        eissn=bibjson.get("eissn"),
+                        publisher=_publisher_name(bibjson.get("publisher")),
+                        urls=[url]
+                        if (url := bibjson.get("ref", {}).get("journal"))
+                        else [],
+                    ).model_dump(mode="json")
+                ],
             },
             sources=["https://doaj.org"],
             error_message=None,

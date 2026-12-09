@@ -5,7 +5,7 @@ import os
 
 from .constants import RUNTIME_MODE_ENV_BY_BACKEND
 from .enums import AssessmentType
-from .models import AssessmentResult, BackendResult, BackendStatus
+from .models import AssessmentResult, BackendResult, BackendStatus, ListMatchEntry
 
 
 class OutputFormatter:
@@ -41,6 +41,8 @@ class OutputFormatter:
         lines.append(f"Confidence: {result.confidence:.2f}")
         lines.append(f"Overall Score: {result.overall_score:.2f}")
         lines.append(f"Processing Time: {result.processing_time:.2f}s")
+
+        lines.extend(format_list_matches(result))
 
         # Detailed analysis section
         if verbose:
@@ -387,6 +389,48 @@ class OutputFormatter:
             if backend_result.backend_name == backend_name:
                 return backend_result
         return None
+
+
+def _format_list_entry(entry: ListMatchEntry) -> str:
+    """One list entry: its name and what identifies it."""
+    details = [
+        *([f"ISSN {entry.issn}"] if entry.issn else []),
+        *([f"eISSN {entry.eissn}"] if entry.eissn else []),
+        *([entry.publisher] if entry.publisher else []),
+        *entry.urls,
+    ]
+    return f"{entry.name} ({', '.join(details)})" if details else entry.name
+
+
+def format_list_matches(result: AssessmentResult, indent: str = "") -> list[str]:
+    """Text lines for every list that holds the venue, with its entries.
+
+    A list can hold several entries under the looked-up name, and lists can
+    hold different venues of the same name; each entry is shown with what
+    identifies it, so the reader can tell them apart.
+
+    Args:
+        result: Assessment result
+        indent: Prefix of every line
+
+    Returns:
+        Lines of the section, empty if no list holds the venue
+    """
+    matches = result.list_matches
+    if not matches:
+        return []
+    lines = [f"{indent}List Matches ({len(matches)}):"]
+    for match in matches:
+        list_type = match.list_type.value if match.list_type else "unknown"
+        strategy = match.strategy or "unknown"
+        count = f", {len(match.entries)} entries" if len(match.entries) > 1 else ""
+        lines.append(
+            f"{indent}  • {match.backend_name} ({list_type}, matched by {strategy}, "
+            f"confidence {match.confidence:.2f}{count}):"
+        )
+        for entry in match.entries:
+            lines.append(f"{indent}      {_format_list_entry(entry)}")
+    return lines
 
 
 # Global formatter instance

@@ -360,6 +360,25 @@ Reasoning:
   • Established peer review process
 ```
 
+When a list holds the venue, the output names each matching list entry with
+what identifies it (ISSN, publisher, URL), how the name was matched, and all
+entries of a list that match. Lists can hold different venues of the same
+name; the entries show which one a list means:
+
+```
+Conference: International Conference on Machine Learning
+Assessment: LEGITIMATE
+List Matches (3):
+  • core_conferences (legitimate, matched by normalized_name, confidence 0.95):
+      International Conference on Machine Learning (https://portal.core.edu.au/conf-ranks/)
+  • dblp_venues (legitimate, matched by normalized_name, confidence 0.95):
+      International Conference on Machine Learning (https://dblp.org/db/conf/icml/)
+  • kscien_predatory_conferences (predatory, matched by normalized_name, confidence 0.95):
+      International Conference on Machine Learning (https://machinelearning.cmesociety.com/)
+```
+
+`bibtex --verbose` shows the same section below each entry.
+
 ### JSON Format
 
 Structured data suitable for programmatic processing:
@@ -394,9 +413,36 @@ Structured data suitable for programmatic processing:
     "Retraction rate below 0.5% threshold"
   ],
   "timestamp": "2024-11-08T12:30:45Z",
-  "processing_time": 1.23
+  "processing_time": 1.23,
+  "list_matches": [
+    {
+      "backend_name": "doaj",
+      "list_type": "legitimate",
+      "evidence_type": "legitimate_list",
+      "strategy": "normalized_name",
+      "confidence": 1.0,
+      "entries": [
+        {
+          "name": "PLoS ONE",
+          "issn": null,
+          "eissn": "1932-6203",
+          "publisher": "Public Library of Science (PLoS)",
+          "urls": ["https://journals.plos.org/plosone/"]
+        }
+      ]
+    }
+  ]
 }
 ```
+
+`list_matches` has one item for each list (`evidence_type` `predatory_list`
+or `legitimate_list`) that holds the venue. `strategy` says how it was
+matched: `issn`, `normalized_name` (exact name), `venue_key` (name without
+edition, year and acronym) or `aliases` (shortened forms of the name).
+`entries` lists every entry of that list the lookup matched. A list says the
+same about all of its entries and counts as one vote, however many entries
+match; the order of the entries has no meaning. The same field is in the
+records of `json` and `mass-eval`.
 
 ## Understanding Results
 

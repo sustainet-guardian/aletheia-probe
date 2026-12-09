@@ -23,6 +23,7 @@ from .models import (
     VenueType,
 )
 from .normalizer import input_normalizer
+from .output_formatter import format_list_matches
 from .validation import normalize_issn
 
 
@@ -666,6 +667,8 @@ class BibtexBatchAssessor:
                     f"({assessment.assessment}, confidence: {assessment.confidence:.2f})"
                     f"{retraction_indicator}"
                 )
+
+                detailed_lines.extend(format_list_matches(assessment, indent="    "))
 
                 # Show retraction details if available
                 if entry.is_retracted and entry.retraction_info:
