@@ -203,7 +203,7 @@ cat ~/.local/state/aletheia-probe/log/aletheia-probe.log.1
 - Timing information for each step
 
 By default the log file gets every message down to DEBUG. For long runs such as
-`mass-eval` or `json` this writes several lines per entry and costs a noticeable
+`json` this writes several lines per entry and costs a noticeable
 part of the run time. The global option `--log-level` (`debug`, `info` or
 `warning`) sets the lowest level written to the file; the console output does
 not change:

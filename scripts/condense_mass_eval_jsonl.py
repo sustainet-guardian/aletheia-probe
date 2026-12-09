@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Create a condensed CSV view from mass-eval JSONL output."""
+"""Create a condensed CSV view from JSONL output of `aletheia-probe json`."""
 
 from __future__ import annotations
 
@@ -122,7 +122,7 @@ def condense_jsonl_to_csv(
     backend_columns: int,
     include_non_found: bool,
 ) -> None:
-    """Write condensed CSV from one or more mass-eval JSONL files."""
+    """Write condensed CSV from one or more JSONL output files of `aletheia-probe json`."""
     backend_names = _collect_backend_names(input_paths)
 
     base_fields = [
@@ -202,7 +202,7 @@ def condense_jsonl_to_csv(
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Create a condensed CSV from mass-eval JSONL with final assessment fields "
+            "Create a condensed CSV from `aletheia-probe json` output with final assessment fields "
             "and per-backend result columns."
         )
     )

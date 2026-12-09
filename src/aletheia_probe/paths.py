@@ -9,7 +9,7 @@ operating system (via ``platformdirs``), for example on Linux:
 - data (cache database, DOAJ and Scopus files): ``~/.local/share/aletheia-probe``
 - downloads that can be fetched again (DBLP dump): ``~/.cache/aletheia-probe``
 - logs: ``~/.local/state/aletheia-probe/log``
-- run state (mass-eval and json checkpoints): ``~/.local/state/aletheia-probe``
+- run state (json checkpoints): ``~/.local/state/aletheia-probe``
 
 The directories are not created here; the code that writes a file creates
 its directory.
@@ -51,7 +51,7 @@ def log_dir() -> Path:
 
 
 def state_dir() -> Path:
-    """Directory of checkpoint and dedupe files of mass-eval and json runs."""
+    """Directory of checkpoint and dedupe files of json runs."""
     return _home() or platformdirs.user_state_path(APP_NAME, appauthor=False)
 
 

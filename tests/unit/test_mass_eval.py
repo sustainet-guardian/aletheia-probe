@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Tests for mass evaluation workflow helpers."""
+"""Tests for the evaluation engine of the json command (cli_logic/mass_eval.py)."""
 
 import asyncio
 import json
@@ -33,8 +33,7 @@ async def test_process_single_file_respects_sparse_resume_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Do not reprocess entries already marked complete in sparse resume state."""
-    bib_file = tmp_path / "input.bib"
-    bib_file.write_text("@article{a,title={x}}\n", encoding="utf-8")
+    bib_file = tmp_path / "input.bib"  # names the unit only
     output_dir = tmp_path / "out"
     output_file = output_dir / "input.jsonl"
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -59,12 +58,6 @@ async def test_process_single_file_respects_sparse_resume_state(
             venue_type=VenueType.JOURNAL,
         ),
     ]
-
-    monkeypatch.setattr(
-        mass_eval.BibtexParser,
-        "parse_bibtex_file_all",
-        lambda _path, relax_parsing=False, require_identifier=False: entries,
-    )
 
     existing_record_id = mass_eval._record_id_for_entry(bib_file, entries[2], 2)
     output_file.write_text(
@@ -99,10 +92,10 @@ async def test_process_single_file_respects_sparse_resume_state(
 
     await mass_eval._process_single_file(
         file_path=bib_file,
-        input_root=bib_file,
+        entries=entries,
+        output_name="input.jsonl",
         mode="assess",
         retry_forever=False,
-        relax_bibtex=False,
         output_dir=output_dir,
         max_concurrency=2,
         state=state,
@@ -122,77 +115,11 @@ async def test_process_single_file_respects_sparse_resume_state(
 
 
 @pytest.mark.asyncio
-async def test_process_single_file_retries_parse_with_relaxed_mode(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Retry with relax_parsing=True when strict parse fails."""
-    bib_file = tmp_path / "input.bib"
-    bib_file.write_text("@article{a,title={x}}\n", encoding="utf-8")
-    output_dir = tmp_path / "out"
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    entry = BibtexEntry(
-        key="k0",
-        journal_name="Journal 0",
-        entry_type="article",
-        venue_type=VenueType.JOURNAL,
-    )
-    parse_calls: list[bool] = []
-
-    def _fake_parse(
-        _path: Path, relax_parsing: bool = False, require_identifier: bool = False
-    ):
-        parse_calls.append(relax_parsing)
-        if not relax_parsing:
-            raise ValueError("duplicate doi field")
-        return [entry]
-
-    monkeypatch.setattr(mass_eval.BibtexParser, "parse_bibtex_file_all", _fake_parse)
-
-    async def _fake_assess(*_args, **_kwargs) -> AssessmentResult:
-        return AssessmentResult(
-            input_query="q",
-            assessment=AssessmentType.LEGITIMATE,
-            confidence=0.9,
-            overall_score=0.9,
-            backend_results=[],
-            metadata=None,
-            reasoning=[],
-            processing_time=0.01,
-        )
-
-    monkeypatch.setattr(mass_eval, "_assess_with_retry", _fake_assess)
-
-    state = mass_eval.MassEvalState(
-        state_path=tmp_path / "state.json",
-        mode="assess",
-        input_path=bib_file,
-    )
-
-    await mass_eval._process_single_file(
-        file_path=bib_file,
-        input_root=bib_file,
-        mode="assess",
-        retry_forever=False,
-        relax_bibtex=False,
-        output_dir=output_dir,
-        max_concurrency=1,
-        state=state,
-        detail_logger=mass_eval.get_detail_logger(),
-        status_logger=mass_eval.get_status_logger(),
-    )
-
-    assert parse_calls == [False, True]
-    assert state.processed_entries == 1
-
-
-@pytest.mark.asyncio
 async def test_process_single_file_collect_dedupes_repeated_venues(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Collect mode should skip repeated venue strings using dedupe cache."""
-    bib_file = tmp_path / "input.bib"
-    bib_file.write_text("@article{a,title={x}}\n", encoding="utf-8")
+    bib_file = tmp_path / "input.bib"  # names the unit only
 
     entries = [
         BibtexEntry(
@@ -215,12 +142,6 @@ async def test_process_single_file_collect_dedupes_repeated_venues(
         ),
     ]
 
-    monkeypatch.setattr(
-        mass_eval.BibtexParser,
-        "parse_bibtex_file_all",
-        lambda _path, relax_parsing=False, require_identifier=False: entries,
-    )
-
     collect_calls: list[str] = []
 
     async def _fake_collect(*_args, **kwargs) -> None:
@@ -242,10 +163,10 @@ async def test_process_single_file_collect_dedupes_repeated_venues(
 
     await mass_eval._process_single_file(
         file_path=bib_file,
-        input_root=bib_file,
+        entries=entries,
+        output_name="input.jsonl",
         mode="collect",
         retry_forever=False,
-        relax_bibtex=False,
         output_dir=None,
         max_concurrency=3,
         state=state,
@@ -422,23 +343,17 @@ async def test_file_completed_line_counts_only_its_own_file(
     import asyncio
 
     sizes = {"a.bib": 2, "b.bib": 3}
-    for name in sizes:
-        (tmp_path / name).write_text("@article{a,title={x}}\n", encoding="utf-8")
 
-    def _fake_parse(
-        path: Path, relax_parsing: bool = False, require_identifier: bool = False
-    ) -> list[BibtexEntry]:
+    def _entries(name: str) -> list[BibtexEntry]:
         return [
             BibtexEntry(
                 key=f"k{i}",
-                journal_name=f"Journal {path.name} {i}",
+                journal_name=f"Journal {name} {i}",
                 entry_type="article",
                 venue_type=VenueType.JOURNAL,
             )
-            for i in range(sizes[path.name])
+            for i in range(sizes[name])
         ]
-
-    monkeypatch.setattr(mass_eval.BibtexParser, "parse_bibtex_file_all", _fake_parse)
 
     async def _fake_assess(*_args, **_kwargs) -> AssessmentResult:
         await asyncio.sleep(0)
@@ -466,10 +381,10 @@ async def test_file_completed_line_counts_only_its_own_file(
         *(
             mass_eval._process_single_file(
                 file_path=tmp_path / name,
-                input_root=tmp_path,
+                entries=_entries(name),
+                output_name=f"{name}.jsonl",
                 mode="assess",
                 retry_forever=False,
-                relax_bibtex=False,
                 output_dir=output_dir,
                 max_concurrency=1,
                 state=state,

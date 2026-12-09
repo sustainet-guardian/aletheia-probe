@@ -11,7 +11,7 @@ repositories.
 
 Once deployed, the `crossref_analyzer` backend inside `aletheia-probe` will
 query local PostgreSQL instead of `api.crossref.org`, eliminating all HTTP
-rate-limit errors during large-scale mass-eval runs (~25 M BibTeX entries).
+rate-limit errors during large-scale `json` runs (~25 M BibTeX entries).
 
 ---
 
@@ -24,7 +24,7 @@ metadata quality indicators (ORCID coverage, funding coverage, licence
 coverage, DOI counts by year, etc.) and uses them to assess whether a journal
 is legitimate or predatory.
 
-Under parallel mass-eval loads the polite-pool rate limit (≈50 req/s) is
+Under parallel `json` loads the polite-pool rate limit (≈50 req/s) is
 easily exceeded, causing cascading HTTP 429 errors and retry storms.
 
 Crossref exposes a paginated bulk endpoint `GET /journals?rows=1000&cursor=*`

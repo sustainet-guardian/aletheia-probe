@@ -11,7 +11,6 @@ from .assessment_commands import register_assessment_commands
 from .context import (
     AsyncAssessPublication,
     AsyncJsonEvalMain,
-    AsyncMassEvalMain,
     CliErrorDecorator,
     CoreCommandContext,
     RunLookupCli,
@@ -41,7 +40,6 @@ def register_core_commands(
     async_bibtex_main: Callable[
         [str, bool, str, bool, bool], Coroutine[Any, Any, None]
     ],
-    async_mass_eval_main: AsyncMassEvalMain,
     async_json_eval_main: AsyncJsonEvalMain,
     get_latest_acronym_dataset_url: Callable[[str], tuple[str, str]],
     fetch_https_json: Callable[
@@ -66,7 +64,6 @@ def register_core_commands(
         async_assess_publication=async_assess_publication,
         run_lookup_cli=run_lookup_cli,
         async_bibtex_main=async_bibtex_main,
-        async_mass_eval_main=async_mass_eval_main,
         async_json_eval_main=async_json_eval_main,
         get_latest_acronym_dataset_url=get_latest_acronym_dataset_url,
         fetch_https_json=fetch_https_json,
