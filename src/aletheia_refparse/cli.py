@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Command-line entry points: `bib2jsonl` and `bibitem2jsonl`.
+"""Command-line entry points: `ap-bib2jsonl`, `ap-bibitem2jsonl` and `ap-bbl2jsonl`.
 
 Each command reads one file and writes one JSON line (schema version 1) to
 standard output, or to the file given with `-o`. A file that cannot be read or
@@ -67,7 +67,7 @@ def bib2jsonl(argv: Sequence[str] | None = None) -> int:
     """
     return _run(
         argv,
-        "bib2jsonl",
+        "ap-bib2jsonl",
         "Convert a BibTeX file to one line of normalized JSON.",
         lambda path, allow_relaxed: parse_bib_file(path, allow_relaxed=allow_relaxed),
         strict_option=True,
@@ -85,7 +85,7 @@ def bibitem2jsonl(argv: Sequence[str] | None = None) -> int:
     """
     return _run(
         argv,
-        "bibitem2jsonl",
+        "ap-bibitem2jsonl",
         "Convert the \\bibitem entries of a .tex or .bbl file to one line of JSON.",
         lambda path, _strict: parse_bibitem_file(path),
     )
@@ -112,7 +112,7 @@ def bbl2jsonl(argv: Sequence[str] | None = None) -> int:
     """
     return _run(
         argv,
-        "bbl2jsonl",
+        "ap-bbl2jsonl",
         "Convert a .bbl file to one line of JSON.",
         lambda path, _allow: _parse_bbl(path),
     )
