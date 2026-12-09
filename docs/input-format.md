@@ -5,8 +5,8 @@ bibliography entries that were extracted outside the tool. The tool reads
 only the fields listed here. Every field that the BibTeX path of the tool
 uses is part of this format.
 
-The format is produced by a preprocessing step that reads arXiv source
-archives. That step is not part of this repository.
+`ap-arxiv2json` produces the format from arXiv source archives (see
+[arxiv2json.md](arxiv2json.md)).
 
 ## Files
 
