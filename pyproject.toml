@@ -93,6 +93,7 @@ ap-bibitem2jsonl = "aletheia_refparse.cli:bibitem2jsonl"
 ap-bbl2jsonl = "aletheia_refparse.cli:bbl2jsonl"
 ap-acronym = "aletheia_acronyms.cli:run"
 ap-arxiv2json = "aletheia_refparse.arxiv.cli:main"
+ap-bib2json = "aletheia_refparse.bib2json:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

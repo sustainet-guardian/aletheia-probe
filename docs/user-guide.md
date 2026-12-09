@@ -226,6 +226,21 @@ aletheia-probe json --mode collect data/2601/
 aletheia-probe json --mode assess --output-dir results/2601/ data/2601/
 ```
 
+The input files are written by two standalone commands of the package
+`aletheia_refparse`:
+
+```bash
+# A directory of .bib files (searched recursively); each file is one submission
+ap-bib2json bibs/ --out data/bibs/
+
+# arXiv source tars; see arxiv2json.md
+ap-arxiv2json extract --input tars/2601/ --out data/2601/
+```
+
+`ap-bib2json` gives each `.bib` file the path relative to the directory, without
+`.bib`, as its `arxiv_id`. A `.bib` file has no TeX source, so no entry is
+cited (`cited` false); do not use `--cited-only` on such input.
+
 For long runs, `aletheia-probe --log-level info json ...` keeps the DEBUG
 messages out of the log file and makes the run faster (see
 [troubleshooting](troubleshooting.md)).
