@@ -26,7 +26,13 @@ from ..enums import AssessmentType, EvidenceType
 from ..fallback_chain import FallbackStrategy, QueryFallbackChain
 from ..fallback_executor import automatic_fallback
 from ..logging_config import get_detail_logger, get_status_logger
-from ..models import AssessmentResult, BackendResult, BackendStatus, QueryInput
+from ..models import (
+    AssessmentResult,
+    BackendResult,
+    BackendStatus,
+    ListMatchEntry,
+    QueryInput,
+)
 from ..normalizer import venue_key
 from ..utils.dead_code import code_is_used
 from .fallback_mixin import FallbackStrategyMixin
@@ -67,6 +73,19 @@ def select_first_match(
             f"source '{source_name}', using the first: {entries}"
         )
     return results[0] if results else None
+
+
+class CacheMatch(dict[str, Any]):
+    """The cache row a lookup uses, together with every row it matched.
+
+    A lookup by name or key can match several entries of one list. The
+    assessment uses one of them; all of them are reported, so a reader can
+    see that a name stands for more than one entry.
+    """
+
+    def __init__(self, row: dict[str, Any], candidates: list[dict[str, Any]]):
+        super().__init__(row)
+        self.candidates = candidates
 
 
 _EDITION_FILLER_WORDS = {"proceedings", "proc", "of", "the", "in"}
@@ -309,9 +328,7 @@ class CachedBackend(Backend, FallbackStrategyMixin):
             source_name=self.source_name,
             assessment=self.list_type,
         )
-        return select_first_match(
-            self.get_name(), self.source_name, f"ISSN {issn}", results
-        )
+        return self._match_with_candidates(f"ISSN {issn}", results)
 
     async def _search_by_venue_key(self, key: str, name: str) -> dict[str, Any] | None:
         """Search by edition-independent venue key.
@@ -340,7 +357,7 @@ class CachedBackend(Backend, FallbackStrategyMixin):
                 f"entries, using the closest to '{name}': "
                 f"'{best.get('display_name')}'"
             )
-        return best
+        return CacheMatch(best, [best, *(row for row in results if row is not best)])
 
     async def _search_by_name(
         self, name: str, exact: bool = True
@@ -358,9 +375,28 @@ class CachedBackend(Backend, FallbackStrategyMixin):
         # The exact parameter is ignored since fuzzy matching would require
         # more complex SQL queries not currently supported by journal_cache
         results = self._search_exact_match(name)
-        return select_first_match(
-            self.get_name(), self.source_name, f"name '{name}'", results
-        )
+        return self._match_with_candidates(f"name '{name}'", results)
+
+    def _match_with_candidates(
+        self, lookup: str, results: list[dict[str, Any]]
+    ) -> CacheMatch | None:
+        """The first of the matching rows, carrying all of them as candidates.
+
+        Args:
+            lookup: Description of what was looked up (for the log message)
+            results: Matching journal rows of this backend's source
+
+        Returns:
+            The first row with all rows as its candidates, None if no match
+        """
+        if not results:
+            return None
+        if len(results) > 1:
+            detail_logger.debug(
+                f"{self.get_name()}: {lookup} matches {len(results)} entries "
+                f"of source '{self.source_name}', using the first"
+            )
+        return CacheMatch(results[0], results)
 
     def _calculate_match_confidence(
         self, query_input: QueryInput, raw_data: dict[str, Any]
@@ -403,7 +439,11 @@ class CachedBackend(Backend, FallbackStrategyMixin):
             confidence=confidence,
             assessment=assessment,
             data={
-                "source_data": raw_data,
+                "source_data": dict(raw_data),
+                "candidates": [
+                    ListMatchEntry.from_row(row).model_dump(mode="json")
+                    for row in getattr(raw_data, "candidates", [raw_data])
+                ],
             },
             sources=[self.source_name],
             error_message=None,

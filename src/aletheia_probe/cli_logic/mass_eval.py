@@ -584,6 +584,7 @@ def _build_minimal_record(
         "predatory_votes": None,
         "legitimate_votes": None,
         "predatory_list_hits": [],
+        "list_matches": [],
         "backend_results": [],
         "reasoning": None,
     }
@@ -686,6 +687,9 @@ def _build_assess_record(
         "predatory_votes": predatory_votes,
         "legitimate_votes": legitimate_votes,
         "predatory_list_hits": predatory_list_hits,
+        "list_matches": [
+            match.model_dump(mode="json") for match in assessment.list_matches
+        ],
         "backend_results": [
             result.model_dump(mode="json") for result in backend_results
         ],

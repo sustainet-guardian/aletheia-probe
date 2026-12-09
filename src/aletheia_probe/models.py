@@ -6,9 +6,16 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
-from .enums import AssessmentType
+from .enums import AssessmentType, EvidenceType
 from .fallback_chain import FallbackStrategy, QueryFallbackChain
 from .utils.dead_code import code_is_used
 from .validation import validate_email as _validate_email
@@ -166,6 +173,81 @@ class BackendResult(BaseModel):
         return self
 
 
+LIST_EVIDENCE_TYPES = (
+    EvidenceType.PREDATORY_LIST.value,
+    EvidenceType.LEGITIMATE_LIST.value,
+)
+
+
+class ListMatchEntry(BaseModel):
+    """One entry of a list that a lookup matched."""
+
+    name: str = Field(..., description="Name of the entry as the list gives it")
+    issn: str | None = Field(None, description="Print ISSN of the entry")
+    eissn: str | None = Field(None, description="Electronic ISSN of the entry")
+    publisher: str | None = Field(None, description="Publisher of the entry")
+    urls: list[str] = Field(default_factory=list, description="URLs of the entry")
+
+    @classmethod
+    def from_row(cls, row: dict[str, Any]) -> "ListMatchEntry":
+        """Build an entry from a journal row of the cache."""
+        return cls(
+            name=str(row.get("display_name") or row.get("journal_name") or ""),
+            issn=row.get("issn"),
+            eissn=row.get("eissn"),
+            publisher=row.get("publisher"),
+            urls=list(row.get("urls") or []),
+        )
+
+
+class ListMatch(BaseModel):
+    """The entries one list holds under the looked-up venue."""
+
+    backend_name: str = Field(..., description="Name of the list backend")
+    list_type: AssessmentType | None = Field(
+        None, description="What the list says about its entries"
+    )
+    evidence_type: str = Field(..., description="predatory_list or legitimate_list")
+    strategy: str | None = Field(
+        None,
+        description="How the venue was matched: a FallbackStrategy value "
+        "(issn, normalized_name, venue_key, aliases, ...)",
+    )
+    confidence: float = Field(..., description="Confidence of the match")
+    entries: list[ListMatchEntry] = Field(
+        default_factory=list,
+        description="Every entry the lookup matched; the first one is used "
+        "for the assessment",
+    )
+
+    @classmethod
+    def from_backend_result(cls, result: "BackendResult") -> "ListMatch | None":
+        """The list match of a backend result, None if it is no list hit."""
+        if (
+            result.status != BackendStatus.FOUND
+            or result.evidence_type not in LIST_EVIDENCE_TYPES
+        ):
+            return None
+        candidates = result.data.get("candidates")
+        source_data = result.data.get("source_data")
+        if candidates is not None:
+            entries = [ListMatchEntry.model_validate(entry) for entry in candidates]
+        elif isinstance(source_data, dict):
+            entries = [ListMatchEntry.from_row(source_data)]
+        else:
+            entries = []
+        return cls(
+            backend_name=result.backend_name,
+            list_type=result.assessment,
+            evidence_type=str(result.evidence_type),
+            strategy=(
+                result.successful_strategy.value if result.successful_strategy else None
+            ),
+            confidence=result.confidence,
+            entries=entries,
+        )
+
+
 class JournalMetadata(BaseModel):
     """Metadata about a journal."""
 
@@ -222,6 +304,16 @@ class AssessmentResult(BaseModel):
         description="The DOI of the cited article belongs to another venue "
         "than the venue name (the assessment is blocked)",
     )
+
+    # mypy rejects decorators above @property; pydantic documents this pattern
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def list_matches(self) -> list[ListMatch]:
+        """Every list that holds the venue, with all entries it matched."""
+        matches = (
+            ListMatch.from_backend_result(result) for result in self.backend_results
+        )
+        return [match for match in matches if match is not None]
 
 
 class ConfigBackend(BaseModel):

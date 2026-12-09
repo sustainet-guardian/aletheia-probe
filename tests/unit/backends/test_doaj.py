@@ -75,6 +75,15 @@ class TestDOAJBackend:
             assert result.confidence == 1.0  # Exact ISSN match
             assert result.data["doaj_title"] == "Journal of Testing"
             assert result.data["doaj_issn"] == "1234-5678"
+            assert result.data["candidates"] == [
+                {
+                    "name": "Journal of Testing",
+                    "issn": "1234-5678",
+                    "eissn": "8765-4321",
+                    "publisher": "Test Pub",
+                    "urls": [],
+                }
+            ]
 
     @pytest.mark.asyncio
     async def test_query_success_title_exact(self, backend):
