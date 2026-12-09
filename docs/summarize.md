@@ -89,3 +89,21 @@ A row has the venue name in lower case with single spaces (`venue`), its most
 frequent spelling (`spelling`), the number of records (`entries`) and of result
 files with at least one such record (`files`). The tables are complete. In
 `per_file.jsonl` a table maps the venue to its number of records.
+
+## Classes of a single record
+
+Scripts that group records by data the tool does not have, such as the place
+of a citation in the text, can use the same definitions:
+
+```python
+from aletheia_probe.cli_logic.summarize import record_classes
+
+classes = record_classes(record)  # one record of json --mode assess
+classes.predatory_list_match      # "identifier", "name_only" or None
+classes.hijacked_list_match       # the same for hijacked lists
+classes.negative_lists            # sorted names of the matching negative lists
+classes.predatory, classes.suspicious
+classes.venue_classes()           # the venue tables the record is counted in
+```
+
+A record that is not assessed has no class.
