@@ -88,9 +88,9 @@ release = [
 
 [project.scripts]
 aletheia-probe = "aletheia_probe.cli:main"
-bib2jsonl = "aletheia_refparse.cli:bib2jsonl"
-bibitem2jsonl = "aletheia_refparse.cli:bibitem2jsonl"
-bbl2jsonl = "aletheia_refparse.cli:bbl2jsonl"
+ap-bib2jsonl = "aletheia_refparse.cli:bib2jsonl"
+ap-bibitem2jsonl = "aletheia_refparse.cli:bibitem2jsonl"
+ap-bbl2jsonl = "aletheia_refparse.cli:bbl2jsonl"
 ap-acronym = "aletheia_acronyms.cli:run"
 
 [tool.setuptools.packages.find]
