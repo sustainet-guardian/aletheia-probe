@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: MIT
 """Assessment-oriented CLI commands."""
 
+from pathlib import Path
+
 import click
 
+from ..cli_logic.summarize import PER_FILE_NAME, SUMMARY_FILE_NAME, summarize
 from ..models import VenueType
 from ..paths import state_dir
 from .context import CoreCommandContext
@@ -235,6 +238,37 @@ def register_assessment_commands(
                 require_identifier=require_identifier,
                 cited_only=cited_only,
             )
+        )
+
+    @main.command("summarize")
+    @click.argument(
+        "results_dir", type=click.Path(exists=True, file_okay=False, dir_okay=True)
+    )
+    @click.option(
+        "--output",
+        "output_dir",
+        type=click.Path(file_okay=False, dir_okay=True),
+        required=True,
+        help=f"Directory for {SUMMARY_FILE_NAME} and {PER_FILE_NAME}",
+    )
+    @click.option(
+        "--workers",
+        type=click.IntRange(min=1),
+        default=1,
+        show_default=True,
+        help="Number of processes that read the result files",
+    )
+    @context.handle_cli_errors
+    def summarize_command(results_dir: str, output_dir: str, workers: int) -> None:
+        """Count the records of `json --mode assess` (see docs/summarize.md).
+
+        RESULTS_DIR is the --output-dir of the assess run. Writes the totals to
+        summary.json and the same counts per result file to per_file.jsonl.
+        """
+        summary = summarize(Path(results_dir), Path(output_dir), workers=workers)
+        click.echo(
+            f"{summary['files']} files, {summary['records']} records "
+            f"({summary['bad_lines']} unreadable lines) -> {output_dir}"
         )
 
 
