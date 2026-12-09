@@ -76,11 +76,13 @@ def select_first_match(
 
 
 class CacheMatch(dict[str, Any]):
-    """The cache row a lookup uses, together with every row it matched.
+    """A matched cache row, together with every row the lookup matched.
 
-    A lookup by name or key can match several entries of one list. The
-    assessment uses one of them; all of them are reported, so a reader can
-    see that a name stands for more than one entry.
+    A lookup by name or key can match several entries of one list. The list
+    says the same about all of them and counts as one vote; all of them are
+    reported, so a reader can see that a name stands for more than one entry.
+    The row itself only gives the confidence of the match, which depends on
+    how it was matched (ISSN, name, venue key), not on which row it is.
     """
 
     def __init__(self, row: dict[str, Any], candidates: list[dict[str, Any]]):
@@ -380,7 +382,7 @@ class CachedBackend(Backend, FallbackStrategyMixin):
     def _match_with_candidates(
         self, lookup: str, results: list[dict[str, Any]]
     ) -> CacheMatch | None:
-        """The first of the matching rows, carrying all of them as candidates.
+        """One of the matching rows, carrying all of them as candidates.
 
         Args:
             lookup: Description of what was looked up (for the log message)
@@ -394,7 +396,7 @@ class CachedBackend(Backend, FallbackStrategyMixin):
         if len(results) > 1:
             detail_logger.debug(
                 f"{self.get_name()}: {lookup} matches {len(results)} entries "
-                f"of source '{self.source_name}', using the first"
+                f"of source '{self.source_name}', all reported as candidates"
             )
         return CacheMatch(results[0], results)
 

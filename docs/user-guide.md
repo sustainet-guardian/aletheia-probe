@@ -439,9 +439,10 @@ Structured data suitable for programmatic processing:
 or `legitimate_list`) that holds the venue. `strategy` says how it was
 matched: `issn`, `normalized_name` (exact name), `venue_key` (name without
 edition, year and acronym) or `aliases` (shortened forms of the name).
-`entries` lists every entry of that list the lookup matched, the one used for
-the assessment first. The same field is in the records of `json` and
-`mass-eval`.
+`entries` lists every entry of that list the lookup matched. A list says the
+same about all of its entries and counts as one vote, however many entries
+match; the order of the entries has no meaning. The same field is in the
+records of `json` and `mass-eval`.
 
 ## Understanding Results
 

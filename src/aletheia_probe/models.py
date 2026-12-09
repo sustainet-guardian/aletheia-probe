@@ -216,8 +216,9 @@ class ListMatch(BaseModel):
     confidence: float = Field(..., description="Confidence of the match")
     entries: list[ListMatchEntry] = Field(
         default_factory=list,
-        description="Every entry the lookup matched; the first one is used "
-        "for the assessment",
+        description="Every entry of the list the lookup matched. The list says "
+        "the same about all of them and counts as one vote; their order has "
+        "no meaning",
     )
 
     @classmethod
