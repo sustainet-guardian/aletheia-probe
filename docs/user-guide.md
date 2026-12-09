@@ -240,6 +240,11 @@ ap-arxiv2json extract --input tars/2601/ --out data/2601/
 `.bib`, as its `arxiv_id`. A `.bib` file has no TeX source, so no entry is
 cited (`cited` false); do not use `--cited-only` on such input.
 
+`aletheia-probe summarize RESULTS_DIR --output DIR` counts the records of an
+assess run: states, final assessments, predatory and hijacked list matches,
+matches per list and strategy, ISSN origins and venue tables, in total and per
+result file. The counts are defined in [summarize.md](summarize.md).
+
 For long runs, `aletheia-probe --log-level info json ...` keeps the DEBUG
 messages out of the log file and makes the run faster (see
 [troubleshooting](troubleshooting.md)).
