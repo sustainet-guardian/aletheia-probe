@@ -315,3 +315,16 @@ def test_record_classes_of_other_states_are_empty() -> None:
 
     assert record_classes(record) == RecordClasses()
     assert record_classes(record).venue_classes() == []
+
+
+def test_records_without_list_matches_are_refused(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    old = _record("old")
+    del old["list_matches"]
+    _write(out / "2601.00001_refs.bib.jsonl", [old])
+
+    with pytest.raises(ValueError, match="has no list_matches"):
+        summarize(out, tmp_path / "sum")
+    with pytest.raises(ValueError, match="has no list_matches"):
+        record_classes(old)

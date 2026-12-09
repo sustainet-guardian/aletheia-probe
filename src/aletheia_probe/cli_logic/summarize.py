@@ -102,10 +102,17 @@ def record_classes(record: dict[str, Any]) -> RecordClasses:
 
     For scripts that group records by data the tool does not have (e.g. the
     place of a citation in the text) and want the same definitions as
-    summarize.
+    summarize. Raises ValueError for an assessed record without
+    ``list_matches`` (written before #1276).
     """
     if record.get("state") != "assessed":
         return RecordClasses()
+    if "list_matches" not in record:
+        raise ValueError(
+            f"Record {record.get('record_id')} has no list_matches: written by a "
+            "version of aletheia-probe before list_matches was added (#1276); "
+            "assess again with this version"
+        )
     final = record.get("final_assessment")
     matches = record.get("list_matches") or []
     by_type: dict[str, str | None] = {}
@@ -165,6 +172,7 @@ class Counts:
             tables["cite_count"][(outcome, int(record.get("cite_count") or 0))] += 1
         if state != "assessed":
             return
+        classes = record_classes(record)
 
         tables["final_assessment"][(final,)] += 1
         self.has_conflict += bool(record.get("has_conflict"))
@@ -198,7 +206,6 @@ class Counts:
                 (name, strategy, None if confidence is None else round(confidence, 2))
             ] += 1
 
-        classes = record_classes(record)
         if classes.negative_lists:
             tables["list_combinations"][(classes.negative_lists,)] += 1
         for list_type in NEGATIVE_LIST_TYPES:

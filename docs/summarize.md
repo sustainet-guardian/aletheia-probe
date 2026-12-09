@@ -22,6 +22,10 @@ a group and add up the `per_file` lines of the group. A submission with at
 least one entry of a kind is a submission with a `per_file` line in which
 that count is not zero.
 
+The records must contain `list_matches`, which the tool writes since #1276
+(after release 0.10.0). An assessed record without it is an error: its list matches
+cannot be counted.
+
 A line that is not JSON is counted in `bad_lines` and skipped: a file that is
 still being written can end in a partial line. A finished run has
 `bad_lines` 0. A record whose `record_id` occurs earlier in the same file is
