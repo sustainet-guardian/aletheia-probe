@@ -6,7 +6,8 @@ only the fields listed here. Every field that the BibTeX path of the tool
 uses is part of this format.
 
 `ap-arxiv2json` produces the format from arXiv source archives (see
-[arxiv2json.md](arxiv2json.md)).
+[arxiv2json.md](arxiv2json.md)), `ap-bib2json` from `.bib` files (one
+submission per file, see the [user guide](user-guide.md)).
 
 ## Files
 

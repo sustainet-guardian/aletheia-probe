@@ -657,11 +657,29 @@ def run(
         texmeta: also write texmeta.jsonl
         citations: also write citations.jsonl
     """
-    out_dir.mkdir(parents=True, exist_ok=True)
     members = inputs_of(tars_dir)
-    members.sort(key=lambda m: m[0])  # stable: equal IDs keep the order of the inputs
     if limit is not None:
-        members = members[:limit]
+        members = sorted(members, key=lambda m: m[0])[:limit]
+    return write_outputs(members, out_dir, texmeta=texmeta, citations=citations)
+
+
+def write_outputs(
+    members: list[tuple[str, str, Callable[[], dict[str, Any]]]],
+    out_dir: Path,
+    texmeta: bool = False,
+    citations: bool = False,
+) -> dict[str, Any]:
+    """Process submissions and write the output files and summary.json.
+
+    Args:
+        members: (ID, archive name, loader) per submission; the loader returns a
+            record as made by member.read_member
+        out_dir: output directory
+        texmeta: also write texmeta.jsonl
+        citations: also write citations.jsonl
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    members = sorted(members, key=lambda m: m[0])  # stable: equal IDs keep input order
     counts: collections.Counter[str] = collections.Counter()
     member_class: collections.Counter[str] = collections.Counter()
     names = (
