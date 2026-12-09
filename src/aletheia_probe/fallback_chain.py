@@ -19,6 +19,9 @@ class FallbackStrategy(Enum):
     EXACT_ALIASES = "exact_aliases"
     VENUE_KEY = "venue_key"
     ACRONYMS = "acronyms"
+    # Reported, never run: an ISSN match where the ISSN was found through the
+    # venue name, so the name is the only evidence (see QueryDispatcher)
+    NAME_ISSN = "name_issn"
 
 
 class FallbackAttempt(BaseModel):

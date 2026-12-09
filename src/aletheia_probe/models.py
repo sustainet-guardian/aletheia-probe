@@ -15,7 +15,7 @@ from pydantic import (
     model_validator,
 )
 
-from .enums import AssessmentType, EvidenceType
+from .enums import AssessmentType, EvidenceType, IssnOrigin
 from .fallback_chain import FallbackStrategy, QueryFallbackChain
 from .utils.dead_code import code_is_used
 from .validation import validate_email as _validate_email
@@ -84,6 +84,10 @@ class NormalizedVenueInput(BaseModel):
     doi_venue_conflict: bool = Field(
         False,
         description="The ISSNs of the cited work's DOI do not match the venue name",
+    )
+    identifier_origins: dict[str, IssnOrigin] = Field(
+        default_factory=dict,
+        description="Origin of each ISSN of the query, keyed by the ISSN",
     )
 
 
@@ -304,6 +308,10 @@ class AssessmentResult(BaseModel):
         False,
         description="The DOI of the cited article belongs to another venue "
         "than the venue name (the assessment is blocked)",
+    )
+    issn_origins: dict[str, IssnOrigin] = Field(
+        default_factory=dict,
+        description="The ISSNs the backends were given, each with its origin",
     )
 
     # mypy rejects decorators above @property; pydantic documents this pattern
