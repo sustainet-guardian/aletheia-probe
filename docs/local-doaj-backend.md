@@ -64,7 +64,7 @@ aletheia-probe assess "Nature"
 Or inline for a single run:
 
 ```bash
-DOAJ_MODE=local aletheia-probe mass-eval --input papers.bib
+DOAJ_MODE=local aletheia-probe bibtex papers.bib
 ```
 
 ---

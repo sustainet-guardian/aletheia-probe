@@ -806,7 +806,7 @@ class QueryDispatcher:
                     if "api_key" in backend_config.config:
                         config_params["api_key"] = backend_config.config["api_key"]
 
-                # Apply global TTL override (e.g. set by mass-eval for multi-day runs)
+                # Apply global TTL override (e.g. set by json for multi-day runs)
                 if self._cache_ttl_hours_override is not None:
                     config_params["cache_ttl_hours"] = self._cache_ttl_hours_override
 

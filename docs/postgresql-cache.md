@@ -7,7 +7,7 @@ it.
 
 ## When to use it
 
-SQLite allows one writer at a time. With `--workers N` (`json`, `mass-eval`)
+SQLite allows one writer at a time. With `--workers N` (`json`)
 every worker process writes assessment results to the cache, and the workers
 wait for each other's write lock. A PostgreSQL server accepts concurrent
 writers.

@@ -212,9 +212,8 @@ aletheia-probe bibtex --format json references.bib > assessment_results.json
 Bibliographies that were extracted outside the tool (for example from arXiv
 source archives) can be assessed from two JSON Lines files,
 `submissions.jsonl` and `entries.jsonl`, in a directory. The format is
-described in [input-format.md](input-format.md). The `json` command works like
-`mass-eval`: a `collect` phase that fills the caches and an `assess` phase that
-writes the results, both with checkpoint and resume.
+described in [input-format.md](input-format.md). The `json` command has a `collect` phase that fills the caches and an `assess`
+phase that writes the results, both with checkpoint and resume.
 As in `bibtex`, the backends get the venue name, the venue type and the
 ISSNs of the entry's `issn` field; entries with the same venue name, venue
 type and ISSNs are assessed once. `doi` and `url` are not passed, since no
@@ -245,7 +244,7 @@ For long runs, `aletheia-probe --log-level info json ...` keeps the DEBUG
 messages out of the log file and makes the run faster (see
 [troubleshooting](troubleshooting.md)).
 
-One process uses one CPU core. With `--workers N` (also for `mass-eval`),
+One process uses one CPU core. With `--workers N`,
 N processes assess the bibliography files in parallel, each one file at a time
 with `--max-concurrency` entries; `--max-parallel-files` then has no effect.
 The main process keeps the state file, so `--resume` works as before; a file
@@ -283,7 +282,7 @@ and gets state `duplicate`. With `--cited-only` a line that is not cited
 (`cited` false) is not assessed either and gets state `not_cited`; its record
 is still written. The tool checks `schema_version` and stops
 on a version it does not know, before it processes any entry. Each output
-record has the fields of a `mass-eval` record and also `arxiv_id`,
+record has the assessment of the entry and also `arxiv_id`,
 `source_file`, `cited`, `only_nocite`, `cite_count` and `duplicate_of` of its
 entry, `entry_type_inferred`
 (true for such a `\bibitem` entry read as an article) and `venue_origin`
@@ -457,7 +456,7 @@ edition, year and acronym) or `aliases` (shortened forms of the name).
 `entries` lists every entry of that list the lookup matched. A list says the
 same about all of its entries and counts as one vote, however many entries
 match; the order of the entries has no meaning. The same field is in the
-records of `json` and `mass-eval`.
+records of `json`.
 
 ## Understanding Results
 
@@ -693,7 +692,7 @@ Key behavior:
    - External API failures are non-fatal (execution continues), but unresolved ISSN mappings are not promoted to strong candidates.
    - An ISSN resolved by name through OpenAlex is used for that assessment only and never written to the cache, so the result of an input does not depend on earlier assessments.
 
-4. **Venue of the cited DOI** (`bibtex`, `mass-eval`, `json`)
+4. **Venue of the cited DOI** (`bibtex`, `json`)
    - For a journal entry with a DOI, the tool asks OpenAlex for the venue of the cited work (up to 50 DOIs per request), and Crossref for DOIs that OpenAlex does not know or knows only in a repository such as arXiv. `OPENALEX_MODE` and `CROSSREF_MODE` select the API or the local platform.
    - The ISSNs of that venue are passed to the backends like an ISSN of the entry, so an entry whose venue name does not resolve can still be assessed by its DOI.
    - If the venue name resolves to a venue whose ISSNs share none with the DOI's venue, the assessment is blocked (`INSUFFICIENT_DATA`) with the reason "DOI venue mismatch" and the result has `doi_venue_conflict` set: either the citation names the wrong venue or the DOI belongs to another journal (e.g. a hijacked journal).

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Mass evaluation of normalized bibliography records (JSON Lines input).
 
-Works like ``mass-eval``; the input is a directory with ``submissions.jsonl``
+Uses the engine in ``mass_eval.py``. The input is a directory with ``submissions.jsonl``
 and ``entries.jsonl`` (see ``docs/input-format.md``). One unit is the set of
 entries of one bibliography file of one submission.
 """
@@ -96,10 +96,7 @@ class _JsonEntriesSource:
         )
         await _process_single_file(
             file_path=Path(unit_key),
-            input_root=self.entries_path.parent,
-            relax_bibtex=False,
-            require_identifier=self.require_identifier,
-            preloaded_entries=entries,
+            entries=entries,
             output_name=output_file_name(unit),
             entry_extras=extras,
             **common,

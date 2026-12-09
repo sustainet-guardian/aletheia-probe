@@ -46,7 +46,7 @@ independent of the directory you run it from:
 | Data: cache database (`cache.db`), DOAJ and Scopus files (`doaj/`, `scopus/`) | `~/.local/share/aletheia-probe/` | `~/Library/Application Support/aletheia-probe/` | `%LOCALAPPDATA%\aletheia-probe\` |
 | Downloads that can be fetched again: DBLP dump (`dblp/`) | `~/.cache/aletheia-probe/` | `~/Library/Caches/aletheia-probe/` | `%LOCALAPPDATA%\aletheia-probe\Cache\` |
 | Log files (`aletheia-probe.log`) | `~/.local/state/aletheia-probe/log/` | `~/Library/Logs/aletheia-probe/` | `%LOCALAPPDATA%\aletheia-probe\Logs\` |
-| `mass-eval` and `json` state | `~/.local/state/aletheia-probe/` | `~/Library/Application Support/aletheia-probe/` | `%LOCALAPPDATA%\aletheia-probe\` |
+| `json` state | `~/.local/state/aletheia-probe/` | `~/Library/Application Support/aletheia-probe/` | `%LOCALAPPDATA%\aletheia-probe\` |
 
 On Linux the `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and
 `XDG_STATE_HOME` variables are respected.

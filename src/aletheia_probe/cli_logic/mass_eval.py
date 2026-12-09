@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: MIT
-"""Massive BibTeX evaluation workflow with resume/checkpoint support."""
+"""Evaluation of many bibliography files with resume/checkpoint support.
+
+The engine of the `json` command: units of entries, two phases (collect,
+assess), checkpoints, worker processes. The units come from a ``UnitSource``.
+"""
 
 from __future__ import annotations
 
@@ -19,7 +23,6 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from ..batch_assessor import BibtexBatchAssessor
-from ..bibtex_parser import BibtexParser
 from ..config import get_config_manager
 from ..dispatcher import query_dispatcher
 from ..doi_venues import DoiVenueResolver, apply_doi_venue, normalize_doi
@@ -527,37 +530,6 @@ class _NullContext:
         pass
 
 
-def _discover_bib_files(input_path: Path) -> list[Path]:
-    """Discover BibTeX files from a single file or recursively from a directory."""
-    if input_path.is_file():
-        if input_path.suffix.lower() != ".bib":
-            raise ValueError(f"Input file must end with .bib: {input_path}")
-        return [input_path]
-
-    if not input_path.is_dir():
-        raise ValueError(f"Input path must be a .bib file or directory: {input_path}")
-
-    files = sorted(path for path in input_path.rglob("*.bib") if path.is_file())
-    if not files:
-        raise ValueError(f"No .bib files found under {input_path}")
-    return files
-
-
-def _parse_bibtex_for_executor(
-    file_path: Path, relax_bibtex: bool, require_identifier: bool = False
-) -> list[BibtexEntry]:
-    """Top-level wrapper for ProcessPoolExecutor: parse BibTeX and strip raw_entry.
-
-    Must be a module-level function (not a closure) so ProcessPoolExecutor can
-    pickle it by name.  The raw_entry field holds a pybtex Entry object which
-    is not guaranteed to be picklable; it is not used downstream in mass-eval.
-    """
-    entries = BibtexParser.parse_bibtex_file_all(
-        file_path, relax_parsing=relax_bibtex, require_identifier=require_identifier
-    )
-    return [e.model_copy(update={"raw_entry": None}) for e in entries]
-
-
 def _build_minimal_record(
     file_path: Path,
     entry: Any,
@@ -941,10 +913,10 @@ def _load_existing_record_ids(output_file: Path) -> set[str]:
 
 async def _process_single_file(
     file_path: Path,
-    input_root: Path,
+    entries: list[BibtexEntry],
+    output_name: str,
     mode: str,
     retry_forever: bool,
-    relax_bibtex: bool,
     output_dir: Path | None,
     max_concurrency: int,
     state: MassEvalState,
@@ -953,57 +925,17 @@ async def _process_single_file(
     collect_dedupe_cache: CollectDedupeCache | None = None,
     assess_dedupe_cache: AssessDedupeCache | None = None,
     files_lock: asyncio.Lock | None = None,
-    executor: ProcessPoolExecutor | None = None,
-    require_identifier: bool = False,
-    preloaded_entries: list[BibtexEntry] | None = None,
-    output_name: str | None = None,
     entry_extras: list[dict[str, Any]] | None = None,
 ) -> None:
-    """Process one .bib file with entry-level checkpointing and resume.
+    """Process the entries of one unit with entry-level checkpointing and resume.
 
-    With ``preloaded_entries`` the file is not parsed: the given entries are processed
-    and ``file_path`` only names the unit in records and checkpoints. In that
-    case ``output_name`` is the name of the output file. ``entry_extras``
-    holds, per entry, fields that are added to its output record.
+    ``file_path`` names the unit in records and checkpoints; ``output_name`` is
+    the name of its output file. ``entry_extras`` holds, per entry, fields that
+    are added to its output record.
     """
     # Counts of this file only; the state counters are shared by all files
     # processed in parallel.
     file_counts = {"processed": 0, "written": 0, "collect_hits": 0}
-
-    loop = asyncio.get_running_loop()
-
-    async def _parse(relax: bool) -> list[BibtexEntry]:
-        if executor is not None:
-            return await loop.run_in_executor(
-                executor,
-                _parse_bibtex_for_executor,
-                file_path,
-                relax,
-                require_identifier,
-            )
-        return BibtexParser.parse_bibtex_file_all(
-            file_path, relax_parsing=relax, require_identifier=require_identifier
-        )
-
-    entries: list[BibtexEntry]
-    if preloaded_entries is not None:
-        entries = preloaded_entries
-    else:
-        try:
-            entries = await _parse(relax_bibtex)
-        except ValueError as parse_error:
-            if relax_bibtex:
-                raise
-
-            status_logger.warning(
-                f"Strict BibTeX parse failed for {file_path}. "
-                "Retrying with relaxed parser mode."
-            )
-            detail_logger.warning(
-                f"Strict parse error for {file_path}: {parse_error}. "
-                "Retrying with relax_parsing=True."
-            )
-            entries = await _parse(True)
 
     def _record_with_extras(record: dict[str, Any], entry_index: int) -> dict[str, Any]:
         if entry_extras is not None:
@@ -1064,16 +996,7 @@ async def _process_single_file(
     output_file: Path | None = None
     existing_record_ids: set[str] = set()
     if mode == "assess" and output_dir is not None:
-        if output_name is not None:
-            relative_jsonl = output_name
-        elif input_root.is_dir():
-            relative_base = file_path.relative_to(input_root)
-            relative_jsonl = (
-                "__".join(relative_base.parts).replace(".bib", "") + ".jsonl"
-            )
-        else:
-            relative_jsonl = file_path.stem + ".jsonl"
-        output_file = output_dir / relative_jsonl
+        output_file = output_dir / output_name
         existing_record_ids = _load_existing_record_ids(output_file)
 
     if next_entry_index >= len(entries):
@@ -1410,37 +1333,6 @@ class UnitSource(Protocol):
         parsing then runs in a thread of the worker.
         """
         ...
-
-
-class _BibFileSource:
-    """BibTeX files: a single .bib file or all .bib files under a directory."""
-
-    name = "mass-eval"
-
-    def __init__(
-        self, input_root: Path, relax_bibtex: bool, require_identifier: bool
-    ) -> None:
-        self.input_root = input_root
-        self.relax_bibtex = relax_bibtex
-        self.require_identifier = require_identifier
-
-    def unit_keys(self) -> list[str]:
-        return [str(path) for path in _discover_bib_files(self.input_root)]
-
-    async def process(
-        self,
-        unit_key: str,
-        executor: ProcessPoolExecutor | None,
-        common: dict[str, Any],
-    ) -> None:
-        await _process_single_file(
-            file_path=Path(unit_key),
-            input_root=self.input_root,
-            relax_bibtex=self.relax_bibtex,
-            require_identifier=self.require_identifier,
-            executor=executor,
-            **common,
-        )
 
 
 # ── Worker processes (``workers`` > 1) ─────────────────────────────────────
@@ -1855,47 +1747,4 @@ async def run_mass_eval(
         handle_cli_exception(e, verbose=True, context=run_name)
 
 
-async def _async_mass_eval_main(
-    input_path: str,
-    mode: str,
-    output_dir: str | None,
-    state_file: str,
-    resume: bool,
-    relax_bibtex: bool,
-    retry_forever: bool,
-    max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
-    checkpoint_interval_seconds: int = CHECKPOINT_INTERVAL_SECONDS,
-    collect_cache_file: str | None = None,
-    cache_ttl_hours: int = MASS_EVAL_DEFAULT_CACHE_TTL_HOURS,
-    max_parallel_files: int = DEFAULT_MAX_PARALLEL_FILES,
-    workers: int = 1,
-    require_identifier: bool = False,
-) -> None:
-    """Run massive two-phase BibTeX evaluation workflow with checkpointing.
-
-    Args:
-        input_path: Path to a .bib file or directory containing .bib files
-        relax_bibtex: Whether to use relaxed BibTeX parsing
-        require_identifier: Whether entries without DOI and ISSN are excluded from
-            assessment by venue name (state no_identifier)
-
-    The other arguments are those of ``run_mass_eval``.
-    """
-    await run_mass_eval(
-        input_path=input_path,
-        make_source=lambda root: _BibFileSource(root, relax_bibtex, require_identifier),
-        mode=mode,
-        output_dir=output_dir,
-        state_file=state_file,
-        resume=resume,
-        retry_forever=retry_forever,
-        max_concurrency=max_concurrency,
-        checkpoint_interval_seconds=checkpoint_interval_seconds,
-        collect_cache_file=collect_cache_file,
-        cache_ttl_hours=cache_ttl_hours,
-        max_parallel_files=max_parallel_files,
-        workers=workers,
-    )
-
-
-__all__ = ["UnitSource", "_async_mass_eval_main", "run_mass_eval"]
+__all__ = ["UnitSource", "run_mass_eval"]
