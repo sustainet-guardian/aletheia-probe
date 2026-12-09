@@ -27,7 +27,7 @@ PER_FILE_NAME = "per_file.jsonl"
 NEGATIVE_LIST_TYPES = (AssessmentType.PREDATORY.value, AssessmentType.HIJACKED.value)
 #: Strategies that match an identifier of the citation or of its DOI.
 IDENTIFIER_STRATEGIES = frozenset({"issn", "eissn"})
-#: Venue tables: class name -> test on a record.
+#: Venue tables, in output order (see RecordClasses).
 VENUE_CLASSES = (
     "predatory",
     "predatory_list_match",
@@ -56,6 +56,91 @@ TABLES: dict[str, tuple[str, ...]] = {
 def normalize_venue(name: str) -> str:
     """Key of a venue in the venue tables: lower case, single spaces."""
     return " ".join(name.lower().split())
+
+
+@dataclass(frozen=True)
+class RecordClasses:
+    """The classes of one record, as summarize counts them (docs/summarize.md).
+
+    Only an assessed record has a class; for any other record every field is
+    false, None or empty.
+    """
+
+    #: Final assessment ``predatory``.
+    predatory: bool = False
+    #: Final assessment ``suspicious``.
+    suspicious: bool = False
+    #: ``"identifier"`` or ``"name_only"`` if a list of type predatory
+    #: matches, else None.
+    predatory_list_match: str | None = None
+    #: The same for lists of type hijacked.
+    hijacked_list_match: str | None = None
+    #: Sorted names of the matching lists of a negative type.
+    negative_lists: tuple[str, ...] = ()
+
+    def list_match(self, list_type: str) -> str | None:
+        """How a list of ``list_type`` (predatory or hijacked) matches, or None."""
+        if list_type == AssessmentType.PREDATORY.value:
+            return self.predatory_list_match
+        if list_type == AssessmentType.HIJACKED.value:
+            return self.hijacked_list_match
+        raise ValueError(f"Not a negative list type: {list_type}")
+
+    def venue_classes(self) -> list[str]:
+        """The venue tables (VENUE_CLASSES) the record belongs to."""
+        member = {
+            "predatory": self.predatory,
+            "predatory_list_match": self.predatory_list_match is not None,
+            "hijacked_list_match": self.hijacked_list_match is not None,
+            "suspicious": self.suspicious,
+        }
+        return [cls for cls in VENUE_CLASSES if member[cls]]
+
+
+def record_classes(record: dict[str, Any]) -> RecordClasses:
+    """Classify one record written by ``json --mode assess``.
+
+    For scripts that group records by data the tool does not have (e.g. the
+    place of a citation in the text) and want the same definitions as
+    summarize. Raises ValueError for an assessed record without
+    ``list_matches`` (written before #1276).
+    """
+    if record.get("state") != "assessed":
+        return RecordClasses()
+    if "list_matches" not in record:
+        raise ValueError(
+            f"Record {record.get('record_id')} has no list_matches: written by a "
+            "version of aletheia-probe before list_matches was added (#1276); "
+            "assess again with this version"
+        )
+    final = record.get("final_assessment")
+    matches = record.get("list_matches") or []
+    by_type: dict[str, str | None] = {}
+    for list_type in NEGATIVE_LIST_TYPES:
+        strategies = {
+            m.get("strategy") for m in matches if m.get("list_type") == list_type
+        }
+        if not strategies:
+            by_type[list_type] = None
+        elif strategies & IDENTIFIER_STRATEGIES:
+            by_type[list_type] = "identifier"
+        else:
+            by_type[list_type] = "name_only"
+    return RecordClasses(
+        predatory=final == AssessmentType.PREDATORY.value,
+        suspicious=final == AssessmentType.SUSPICIOUS.value,
+        predatory_list_match=by_type[AssessmentType.PREDATORY.value],
+        hijacked_list_match=by_type[AssessmentType.HIJACKED.value],
+        negative_lists=tuple(
+            sorted(
+                {
+                    m.get("backend_name")
+                    for m in matches
+                    if m.get("list_type") in NEGATIVE_LIST_TYPES
+                }
+            )
+        ),
+    )
 
 
 @dataclass
@@ -87,6 +172,7 @@ class Counts:
             tables["cite_count"][(outcome, int(record.get("cite_count") or 0))] += 1
         if state != "assessed":
             return
+        classes = record_classes(record)
 
         tables["final_assessment"][(final,)] += 1
         self.has_conflict += bool(record.get("has_conflict"))
@@ -112,40 +198,24 @@ class Counts:
             ] += 1
 
         matches = record.get("list_matches") or []
-        negative_lists: set[str] = set()
         for match in matches:
-            name, list_type = match.get("backend_name"), match.get("list_type")
-            strategy, confidence = match.get("strategy"), match.get("confidence")
-            tables["list_matches"][(name, list_type, strategy, final)] += 1
+            name, strategy = match.get("backend_name"), match.get("strategy")
+            confidence = match.get("confidence")
+            tables["list_matches"][(name, match.get("list_type"), strategy, final)] += 1
             tables["list_match_confidence"][
                 (name, strategy, None if confidence is None else round(confidence, 2))
             ] += 1
-            if list_type in NEGATIVE_LIST_TYPES:
-                negative_lists.add(name)
-        if negative_lists:
-            tables["list_combinations"][(tuple(sorted(negative_lists)),)] += 1
 
-        classes = {
-            "predatory": final == AssessmentType.PREDATORY.value,
-            "suspicious": final == AssessmentType.SUSPICIOUS.value,
-        }
+        if classes.negative_lists:
+            tables["list_combinations"][(classes.negative_lists,)] += 1
         for list_type in NEGATIVE_LIST_TYPES:
-            strategies = {
-                m.get("strategy") for m in matches if m.get("list_type") == list_type
-            }
-            matched = bool(strategies)
-            classes[f"{list_type}_list_match"] = matched
-            if matched:
-                by = "identifier" if strategies & IDENTIFIER_STRATEGIES else "name_only"
-                tables["list_match"][(list_type, True, by)] += 1
-            else:
-                tables["list_match"][(list_type, False, None)] += 1
+            by = classes.list_match(list_type)
+            tables["list_match"][(list_type, by is not None, by)] += 1
         raw = record.get("venue_raw") or ""
         venue = normalize_venue(raw)
-        for cls, member in classes.items():
-            if member:
-                self.venues[cls][venue] += 1
-                self.spellings.setdefault(venue, Counter())[raw] += 1
+        for cls in classes.venue_classes():
+            self.venues[cls][venue] += 1
+            self.spellings.setdefault(venue, Counter())[raw] += 1
 
     def merge(self, other: Counts) -> None:
         """Add the counts of ``other``."""

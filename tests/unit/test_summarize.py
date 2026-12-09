@@ -14,6 +14,8 @@ from aletheia_probe.cli import main
 from aletheia_probe.cli_logic.summarize import (
     PER_FILE_NAME,
     SUMMARY_FILE_NAME,
+    RecordClasses,
+    record_classes,
     summarize,
 )
 
@@ -271,3 +273,58 @@ def test_command(results: Path, tmp_path: Path) -> None:
 def test_empty_directory_is_an_error(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="No .jsonl files"):
         summarize(tmp_path, tmp_path / "sum")
+
+
+def test_record_classes_of_an_assessed_record() -> None:
+    record = _record(
+        "x",
+        final_assessment="suspicious",
+        list_matches=[
+            _match("bealls", "predatory", "name_issn", 0.95),
+            _match("algerian_ministry", "predatory", "issn", 1.0),
+            _match("kscien_hijacked_journals", "hijacked", "aliases", 0.9),
+            _match("scopus", "legitimate", "issn", 1.0),
+        ],
+    )
+
+    classes = record_classes(record)
+
+    assert classes == RecordClasses(
+        suspicious=True,
+        predatory_list_match="identifier",
+        hijacked_list_match="name_only",
+        negative_lists=("algerian_ministry", "bealls", "kscien_hijacked_journals"),
+    )
+    assert classes.venue_classes() == [
+        "predatory_list_match",
+        "hijacked_list_match",
+        "suspicious",
+    ]
+    assert classes.list_match("hijacked") == "name_only"
+    with pytest.raises(ValueError):
+        classes.list_match("legitimate")
+
+
+def test_record_classes_of_other_states_are_empty() -> None:
+    record = _record(
+        "y",
+        state="preprint",
+        final_assessment="predatory",
+        list_matches=[_match("bealls", "predatory", "issn", 1.0)],
+    )
+
+    assert record_classes(record) == RecordClasses()
+    assert record_classes(record).venue_classes() == []
+
+
+def test_records_without_list_matches_are_refused(tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    old = _record("old")
+    del old["list_matches"]
+    _write(out / "2601.00001_refs.bib.jsonl", [old])
+
+    with pytest.raises(ValueError, match="has no list_matches"):
+        summarize(out, tmp_path / "sum")
+    with pytest.raises(ValueError, match="has no list_matches"):
+        record_classes(old)

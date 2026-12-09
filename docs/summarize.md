@@ -22,6 +22,10 @@ a group and add up the `per_file` lines of the group. A submission with at
 least one entry of a kind is a submission with a `per_file` line in which
 that count is not zero.
 
+The records must contain `list_matches`, which the tool writes since #1276
+(after release 0.10.0). An assessed record without it is an error: its list matches
+cannot be counted.
+
 A line that is not JSON is counted in `bad_lines` and skipped: a file that is
 still being written can end in a partial line. A finished run has
 `bad_lines` 0. A record whose `record_id` occurs earlier in the same file is
@@ -89,3 +93,21 @@ A row has the venue name in lower case with single spaces (`venue`), its most
 frequent spelling (`spelling`), the number of records (`entries`) and of result
 files with at least one such record (`files`). The tables are complete. In
 `per_file.jsonl` a table maps the venue to its number of records.
+
+## Classes of a single record
+
+Scripts that group records by data the tool does not have, such as the place
+of a citation in the text, can use the same definitions:
+
+```python
+from aletheia_probe.cli_logic.summarize import record_classes
+
+classes = record_classes(record)  # one record of json --mode assess
+classes.predatory_list_match      # "identifier", "name_only" or None
+classes.hijacked_list_match       # the same for hijacked lists
+classes.negative_lists            # sorted names of the matching negative lists
+classes.predatory, classes.suspicious
+classes.venue_classes()           # the venue tables the record is counted in
+```
+
+A record that is not assessed has no class.
