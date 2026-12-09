@@ -87,3 +87,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         json.dumps(summary, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     )
     return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
