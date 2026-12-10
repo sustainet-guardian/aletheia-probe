@@ -80,6 +80,29 @@ def test_source_hash_is_stable() -> None:
         ("\\'{E}cole", "École"),
         ('Na\\"{\\i}ve', "Naïve"),
         ("\\usepackage x", "\\usepackage x"),
+        # #1290: a dotless i or j without an accent is the plain letter.
+        (
+            "Revista Mexicana de Astronom{\\i}a y Astrof{\\i}sica",
+            "Revista Mexicana de Astronomia y Astrofisica",
+        ),
+        ("Revista Mexicana de Astronom\\'{\\i}a", "Revista Mexicana de Astronomía"),
+        ("\\it Journal", "\\it Journal"),
+        # #1289: a command with a braced argument is replaced by the argument.
+        (
+            "\\emph{see S. S. Razamat,} Geometrization, \\emph{talk} at X",
+            "see S. S. Razamat, Geometrization, talk at X",
+        ),
+        (
+            "\\href{https://arxiv.org/abs/2506.20172}{arXiv:2506.20172}",
+            "arXiv:2506.20172",
+        ),
+        ("\\url{http://example.org/a_b}", "http://example.org/a_b"),
+        ("\\href{https://doi.org/10.1038/x} {Nature}", "Nature"),
+        ("\\bibinfo{journal}{\\emph{Phys. Rev.}} B", "Phys. Rev. B"),
+        ("\\textbf{\\emph{Nested}} Name", "Nested Name"),
+        ("\\emph {Spaced} out", "Spaced out"),
+        ("The {\\apj{}} Letters", "The \\apj Letters"),
+        ("\\textit{Unclosed", "\\textitUnclosed"),
     ],
 )
 def test_clean_latex(raw: str, expected: str) -> None:

@@ -24,7 +24,7 @@ from .identity import identity_basis
 from .record import Entry, SourceRecord, sha256_of_bytes
 
 
-PARSER_VERSION = "0.2.1"
+PARSER_VERSION = "0.2.2"
 
 _FIELDS = (
     "journal",
@@ -76,8 +76,14 @@ _SPECIAL_LETTERS = {
     "AA": "Å",
     "l": "ł",
     "L": "Ł",
+    # Dotless i and j: a name means the plain letter (with an accent they
+    # are handled by _ACCENT_RE).
+    "i": "i",
+    "j": "j",
 }
 _SPECIAL_RE = re.compile(r"\\(" + "|".join(_SPECIAL_LETTERS) + r")(?![A-Za-z])")
+# A control word followed by a brace group, such as \emph{x} or \href{u}{t}.
+_COMMAND_RE = re.compile(r"\\[A-Za-z]+\s*(?=\{)")
 
 
 def _accented(match: re.Match[str]) -> str:
@@ -92,12 +98,68 @@ def _accented(match: re.Match[str]) -> str:
     return unicodedata.normalize("NFC", base + accent)
 
 
+def _brace_group_end(text: str, start: int) -> int | None:
+    """Return the index after the brace group that opens at start, or None."""
+    depth = 0
+    index = start
+    while index < len(text):
+        char = text[index]
+        if char == "\\":
+            index += 2
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        index += 1
+    return None
+
+
+def _command_arguments(text: str) -> str:
+    """Replace each command with braced arguments by the text of its last argument.
+
+    Removing only the braces would join the command name to its argument
+    (\\emph{talk} would become \\emphtalk). Of several arguments the last is the
+    printed text (\\href{url}{text}, \\bibinfo{journal}{name},
+    \\texorpdfstring{tex}{text}). A command with an empty first argument, such
+    as \\apj{}, stays a macro.
+    """
+    out: list[str] = []
+    pos = 0
+    for match in _COMMAND_RE.finditer(text):
+        if match.start() < pos:
+            continue
+        groups: list[str] = []
+        end = match.end()
+        while end < len(text) and text[end] == "{":
+            group_end = _brace_group_end(text, end)
+            if group_end is None:
+                break
+            groups.append(text[end + 1 : group_end - 1])
+            end = group_end
+            following = re.match(r"\s*(?=\{)", text[end:])
+            if following is None:
+                break
+            end += following.end()
+        if not groups or not groups[0].strip():
+            continue
+        out.append(text[pos : match.start()])
+        out.append(_command_arguments(groups[-1]))
+        pos = end
+    out.append(text[pos:])
+    return "".join(out)
+
+
 def clean_latex(value: str) -> str:
     """Remove LaTeX markup that has a plain-text form, and braces.
 
     Accent commands (for example \\"u, \\'\\i, \\c{c}) become the accented
-    letter. Special letters (\\ss, \\o, \\ae) and simple escapes (\\&, \\%) are
-    replaced. Other macros are left as they are.
+    letter. Special letters (\\ss, \\o, \\ae, a dotless \\i) and simple escapes
+    (\\&, \\%) are replaced. A command with braced arguments (\\emph{x},
+    \\href{url}{x}) is replaced by the text of its last argument. Other macros are left
+    as they are.
 
     Args:
         value: The raw field value as written in the file.
@@ -107,6 +169,7 @@ def clean_latex(value: str) -> str:
     """
     text = _ACCENT_RE.sub(_accented, value)
     text = _SPECIAL_RE.sub(lambda m: _SPECIAL_LETTERS[m.group(1)], text)
+    text = _command_arguments(text)
     for escaped, plain in _ESCAPES.items():
         text = text.replace(escaped, plain)
     text = text.replace("~", " ").replace("{", "").replace("}", "")

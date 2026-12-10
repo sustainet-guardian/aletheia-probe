@@ -135,7 +135,10 @@ extracted. The cleanup removes braces, `~` and the escapes `\&`, `\%`, `\_`,
 `\$`, `\#`; it turns accent commands into the accented letter (for example
 `\"u` becomes `ü`, `\'\i` becomes `í`); and it turns `\ss`, `\o`, `\O`,
 `\ae`, `\AE`, `\oe`, `\OE`, `\aa`, `\AA`, `\l`, `\L` into the letter they
-stand for. Other macros stay as they are. The BibTeX-only fields are raw
+stand for; a dotless `\i` or `\j` without an accent becomes `i` or `j`. A
+command with braced arguments is replaced by the text of its last argument
+(`\emph{talk}` becomes `talk`, `\href{url}{text}` becomes `text`); a command with an empty first argument (`\apj{}`) stays a macro.
+Other macros stay as they are. The BibTeX-only fields are raw
 BibTeX text. The tool applies its own LaTeX cleanup when it reads them, as it
 does for BibTeX input.
 
