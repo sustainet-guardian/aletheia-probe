@@ -383,7 +383,12 @@ class TestCacheSyncManager:
             mock_cache_manager.remove_source_data.return_value = 25
             mock_cache_manager.log_update = Mock()
 
-            result = await sync_manager._cleanup_disabled_backend_data(backend)
+            # Cleanup writes through the DB writer, the only writer of a sync (#1302).
+            await sync_manager.db_writer.start_writer()
+            try:
+                result = await sync_manager._cleanup_disabled_backend_data(backend)
+            finally:
+                await sync_manager.db_writer.stop_writer()
 
             assert result["status"] == "cleaned"
             assert result["records_removed"] == 25
@@ -404,7 +409,12 @@ class TestCacheSyncManager:
             mock_cache_manager.remove_source_data.return_value = 0
             mock_cache_manager.log_update = Mock()
 
-            result = await sync_manager._cleanup_disabled_backend_data(backend)
+            # Cleanup writes through the DB writer, the only writer of a sync (#1302).
+            await sync_manager.db_writer.start_writer()
+            try:
+                result = await sync_manager._cleanup_disabled_backend_data(backend)
+            finally:
+                await sync_manager.db_writer.stop_writer()
 
             assert result["status"] == "cleaned"
             assert result["records_removed"] == 0
@@ -428,7 +438,12 @@ class TestCacheSyncManager:
             )
             mock_cache_manager.log_update = Mock()
 
-            result = await sync_manager._cleanup_disabled_backend_data(backend)
+            # Cleanup writes through the DB writer, the only writer of a sync (#1302).
+            await sync_manager.db_writer.start_writer()
+            try:
+                result = await sync_manager._cleanup_disabled_backend_data(backend)
+            finally:
+                await sync_manager.db_writer.stop_writer()
 
             assert result["status"] == "error"
             assert "Cleanup failed" in result["error"]

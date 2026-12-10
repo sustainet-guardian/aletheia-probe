@@ -22,6 +22,31 @@ from .cache_cleanup_registry import CacheCleanupRegistry
 from .db_writer import AsyncDBWriter
 
 
+def _remove_disabled_source_data(source_name: str) -> int:
+    """Remove the data of a disabled backend's source and log it (blocking)."""
+    data_source_manager = DataSourceManager()
+    deleted_count = data_source_manager.remove_source_data(source_name)
+    data_source_manager.log_update(
+        source_name,
+        UpdateType.CLEANUP.value,
+        UpdateStatus.SUCCESS.value,
+        0,
+        error_message=f"Cleaned up {deleted_count} records for disabled backend",
+    )
+    return deleted_count
+
+
+def _log_failed_cleanup(source_name: str, error_message: str) -> None:
+    """Log a failed cleanup of a disabled backend's source (blocking)."""
+    DataSourceManager().log_update(
+        source_name,
+        UpdateType.CLEANUP.value,
+        UpdateStatus.FAILED.value,
+        0,
+        error_message=error_message,
+    )
+
+
 class _CacheConfig:
     """Simple container for cache configuration settings."""
 
@@ -281,6 +306,10 @@ class CacheSyncManager:
             )
             if show_progress:
                 self.status_logger.info("Synchronization completed")
+
+            # Let the writer finish first: the cleanup writes to the cache too,
+            # and the writer is the only writer while it runs (#1302).
+            await self.db_writer.stop_writer()
 
             # Clean up expired cache entries from all TTL-based caches
             self.detail_logger.info("Cleaning up expired cache entries...")
@@ -563,19 +592,12 @@ class CacheSyncManager:
             }
 
         source_name = backend.source_name
-        data_source_manager = DataSourceManager()
 
-        # Remove data from cache (method returns 0 if no data exists)
+        # Through the DB writer, the only writer of a sync (#1302).
         try:
-            deleted_count = data_source_manager.remove_source_data(source_name)
-            data_source_manager.log_update(
-                source_name,
-                UpdateType.CLEANUP.value,
-                UpdateStatus.SUCCESS.value,
-                0,
-                error_message=f"Cleaned up {deleted_count} records for disabled backend",
+            deleted_count = await self.db_writer.run(
+                _remove_disabled_source_data, source_name
             )
-
             self.detail_logger.info(
                 f"Cleaned up {deleted_count} records for disabled backend {backend_name}"
             )
@@ -588,13 +610,7 @@ class CacheSyncManager:
             self.detail_logger.exception(
                 f"Failed to cleanup data for {backend_name}: {e}"
             )
-            data_source_manager.log_update(
-                source_name,
-                UpdateType.CLEANUP.value,
-                UpdateStatus.FAILED.value,
-                0,
-                error_message=str(e),
-            )
+            await self.db_writer.run(_log_failed_cleanup, source_name, str(e))
             return {"status": UpdateStatus.ERROR.value, "error": str(e)}
 
     async def _fetch_backend_data(

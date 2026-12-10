@@ -4,7 +4,9 @@
 import asyncio
 import html
 import re
-from collections.abc import Callable
+import threading
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from datetime import datetime
 from enum import Enum
 from typing import Any
@@ -23,7 +25,11 @@ KSCIEN_REST_PAGE_DELAY_SECONDS = 0.5
 KSCIEN_REST_MAX_ATTEMPTS = 4
 KSCIEN_REST_RETRY_BASE_DELAY_SECONDS = 1.0
 KSCIEN_REST_RETRY_STATUSES = {429, 500, 502, 503, 504}
-_KSCIEN_REST_REQUEST_LOCK = asyncio.Lock()
+KSCIEN_REST_LOCK_POLL_SECONDS = 0.05
+# Each source is fetched on an event loop of its own in a worker thread (#1240),
+# so the lock that keeps the Kscien sources from querying the REST API at the
+# same time must work across threads.
+_KSCIEN_REST_REQUEST_LOCK = threading.Lock()
 
 
 detail_logger = get_detail_logger()
@@ -47,6 +53,21 @@ KSCIEN_TAXONOMY_IDS = {
     PublicationType.PUBLISHERS: 13,
     PublicationType.STANDALONE_JOURNALS: 14,
 }
+
+
+@asynccontextmanager
+async def _kscien_rest_request_slot() -> AsyncIterator[None]:
+    """Hold the Kscien REST lock without blocking the event loop.
+
+    Polls instead of waiting in a thread, so a cancelled request never leaves
+    the lock taken.
+    """
+    while not _KSCIEN_REST_REQUEST_LOCK.acquire(blocking=False):
+        await asyncio.sleep(KSCIEN_REST_LOCK_POLL_SECONDS)
+    try:
+        yield
+    finally:
+        _KSCIEN_REST_REQUEST_LOCK.release()
 
 
 async def fetch_kscien_data(
@@ -168,7 +189,7 @@ async def _fetch_kscien_rest_page(
             detail_logger.debug(
                 f"Fetching Kscien {publication_type} REST page {page}: {KSCIEN_REST_URL}"
             )
-            async with _KSCIEN_REST_REQUEST_LOCK:
+            async with _kscien_rest_request_slot():
                 async with session.get(KSCIEN_REST_URL, params=params) as response:
                     if response.status == 400 and page > 1:
                         detail_logger.debug(

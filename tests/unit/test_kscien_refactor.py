@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Unit tests for the Kscien generic source and helpers."""
 
+import asyncio
+import threading
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -13,6 +15,7 @@ from aletheia_probe.updater.sources.kscien_helpers import (
     KSCIEN_REST_URL,
     KSCIEN_TAXONOMY_IDS,
     PublicationType,
+    _kscien_rest_request_slot,
     deduplicate_entries,
     fetch_kscien_data,
 )
@@ -282,3 +285,33 @@ async def test_kscien_generic_source_fetch_data():
         assert result[0]["journal_name"] == "Test Publisher"
         mock_fetch.assert_called_once()
         mock_deduplicate.assert_called_once()
+
+
+def test_kscien_rest_request_slot_excludes_other_threads():
+    """Sources run on event loops in different threads (#1240); the REST lock must hold across them."""
+    active = 0
+    max_active = 0
+    counter_lock = threading.Lock()
+
+    async def request() -> None:
+        nonlocal active, max_active
+        async with _kscien_rest_request_slot():
+            with counter_lock:
+                active += 1
+                max_active = max(max_active, active)
+            await asyncio.sleep(0.05)
+            with counter_lock:
+                active -= 1
+
+    async def requests() -> None:
+        await asyncio.gather(*(request() for _ in range(3)))
+
+    threads = [
+        threading.Thread(target=asyncio.run, args=(requests(),)) for _ in range(3)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert max_active == 1
