@@ -254,6 +254,69 @@ class TestAsyncDBWriter:
             # The error should be handled gracefully (not crash the test)
 
     @pytest.mark.asyncio
+    async def test_write_raises_the_write_error_and_logs_the_failure(self, db_writer):
+        """A failed write reaches the caller and the update log (#1303)."""
+        test_journals: list[JournalDataDict] = [
+            {"journal_name": "Test", "normalized_name": "test"}
+        ]
+        with (
+            patch.object(
+                db_writer,
+                "_batch_write_journals",
+                side_effect=sqlite3.OperationalError("database is locked"),
+            ),
+            patch(
+                "aletheia_probe.cache_sync.db_writer.DataSourceManager"
+            ) as mock_manager_class,
+        ):
+            await db_writer.start_writer()
+            try:
+                with pytest.raises(sqlite3.OperationalError, match="locked"):
+                    await db_writer.write("error_source", "predatory", test_journals)
+            finally:
+                await db_writer.stop_writer()
+
+        mock_manager_class.return_value.log_update.assert_called_once()
+        args, kwargs = mock_manager_class.return_value.log_update.call_args
+        assert args[0] == "error_source"
+        assert args[2] == "failed"
+        assert "database is locked" in kwargs["error_message"]
+
+    @pytest.mark.asyncio
+    async def test_queued_calls_run_in_order_with_the_writes(self, db_writer):
+        """Other writes of a sync run in the writer's sequence (#1302)."""
+        order: list[str] = []
+
+        def slow_write(source_name, list_type, journals):
+            time.sleep(0.05)
+            order.append(f"write {source_name}")
+            return {"total_records": 1, "unique_journals": 1, "duplicates": 0}
+
+        def log_call(name: str) -> str:
+            order.append(f"call {name}")
+            return name
+
+        with patch.object(db_writer, "_write_and_log", side_effect=slow_write):
+            await db_writer.start_writer()
+            try:
+                started = await db_writer.queue_call(log_call, "first")
+                written = await db_writer.queue_write("a", "predatory", [])
+                result = await db_writer.run(log_call, "after")
+            finally:
+                await db_writer.stop_writer()
+
+        assert result == "after"
+        assert started.result() == "first"
+        assert written.result()["total_records"] == 1
+        assert order == ["call first", "write a", "call after"]
+
+    @pytest.mark.asyncio
+    async def test_run_without_running_writer_raises(self, db_writer):
+        """Waiting for a writer that does not run would never end."""
+        with pytest.raises(RuntimeError, match="not running"):
+            await db_writer.run(lambda: None)
+
+    @pytest.mark.asyncio
     async def test_batch_write_journals(self, db_writer, memory_db):
         """Test batch writing of journals."""
         test_journals: list[JournalDataDict] = [

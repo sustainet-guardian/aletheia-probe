@@ -27,6 +27,12 @@ The system uses a **protocol-based architecture** with a single registry pattern
 3. **Standalone Sync Utility** (`updater/sync_utils.py`)
    - `update_source_data()` function handles data synchronization
    - No singleton or global state
+   - Runs each source's `fetch_data()` on an event loop of its own in a worker
+     thread, so a source that parses its download synchronously blocks only
+     itself, not the downloads of the other sources (#1240). State shared
+     between sources must therefore work across threads: an `asyncio.Lock` at
+     module level does not (see `_kscien_rest_request_slot` in
+     `updater/sources/kscien_helpers.py`)
    - Clean separation from backend management
 
 4. **DataSource ABC** (`updater/core.py`)

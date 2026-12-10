@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: MIT
 """Simple tests for updater module to increase coverage."""
 
+import asyncio
+import threading
+import time
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -49,6 +52,22 @@ class MockDataSource(DataSource):
         ]
 
 
+def _mock_db_writer() -> AsyncMock:
+    """DB writer mock: queued calls are done at once, the write succeeds."""
+    db_writer = AsyncMock()
+
+    async def queue_call(func, *args):
+        future = asyncio.get_running_loop().create_future()
+        future.set_result(None)
+        return future
+
+    db_writer.queue_call = queue_call
+    db_writer.write = AsyncMock(
+        return_value={"total_records": 2, "unique_journals": 2, "duplicates": 0}
+    )
+    return db_writer
+
+
 class TestUpdateSourceData:
     """Test cases for update_source_data function."""
 
@@ -57,24 +76,14 @@ class TestUpdateSourceData:
         """Test successful source update."""
         source = MockDataSource("test_source")
 
-        # Create mock AsyncDBWriter
-        mock_db_writer = AsyncMock()
-        mock_db_writer.queue_write = AsyncMock()
+        mock_db_writer = _mock_db_writer()
 
-        with patch(
-            "aletheia_probe.updater.sync_utils.DataSourceManager"
-        ) as mock_manager_class:
-            mock_manager = Mock()
-            mock_manager.log_update = Mock()
-            mock_manager.register_data_source = Mock()
-            mock_manager_class.return_value = mock_manager
+        result = await update_source_data(source, mock_db_writer)
 
-            result = await update_source_data(source, mock_db_writer)
-
-            assert result["status"] == "success"
-            assert result["records_updated"] == 2  # Mock returns 2 records
-            # Verify queue_write was called
-            mock_db_writer.queue_write.assert_called_once()
+        assert result["status"] == "success"
+        assert result["records_updated"] == 2
+        # Reported after the records are written (#1303)
+        mock_db_writer.write.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_update_source_error(self):
@@ -86,9 +95,7 @@ class TestUpdateSourceData:
 
         source = ErrorDataSource("error_source")
 
-        # Create mock AsyncDBWriter
-        mock_db_writer = AsyncMock()
-        mock_db_writer.queue_write = AsyncMock()
+        mock_db_writer = _mock_db_writer()
 
         with patch(
             "aletheia_probe.updater.sync_utils.DataSourceManager"
@@ -113,8 +120,7 @@ class TestUpdateSourceData:
 
         source = EmptyDataSource("empty_source")
 
-        # Create mock AsyncDBWriter
-        mock_db_writer = AsyncMock()
+        mock_db_writer = _mock_db_writer()
 
         with patch(
             "aletheia_probe.updater.sync_utils.DataSourceManager"
@@ -138,7 +144,7 @@ class TestUpdateSourceData:
                 return False
 
         source = NoUpdateNeededSource("no_update_source")
-        mock_db_writer = AsyncMock()
+        mock_db_writer = _mock_db_writer()
 
         result = await update_source_data(source, mock_db_writer, force=False)
 
@@ -155,7 +161,7 @@ class TestUpdateSourceData:
                 return False
 
         source = NoUpdateReasonSource("reason_source")
-        mock_db_writer = AsyncMock()
+        mock_db_writer = _mock_db_writer()
 
         result = await update_source_data(source, mock_db_writer, force=False)
 
@@ -171,8 +177,7 @@ class TestUpdateSourceData:
                 return False
 
         source = NoUpdateNeededSource("forced_update_source")
-        mock_db_writer = AsyncMock()
-        mock_db_writer.queue_write = AsyncMock()
+        mock_db_writer = _mock_db_writer()
 
         with patch(
             "aletheia_probe.updater.sync_utils.DataSourceManager"
@@ -185,6 +190,68 @@ class TestUpdateSourceData:
             result = await update_source_data(source, mock_db_writer, force=True)
 
             assert result["status"] == "success"
+
+
+class _BlockingParseSource(MockDataSource):
+    """Source whose fetch_data parses synchronously, as the real sources do."""
+
+    def __init__(self, name: str, parse_seconds: float):
+        super().__init__(name)
+        self.parse_seconds = parse_seconds
+        self.fetch_thread: threading.Thread | None = None
+
+    async def fetch_data(self) -> list[dict]:
+        self.fetch_thread = threading.current_thread()
+        await asyncio.sleep(0)  # the download part
+        time.sleep(self.parse_seconds)  # the synchronous parse
+        return await super().fetch_data()
+
+
+class TestWriteResult:
+    """The result of a source is known only after its records are written (#1303)."""
+
+    @pytest.mark.asyncio
+    async def test_failed_write_is_reported_as_failed(self):
+        import sqlite3
+
+        source = MockDataSource("locked_source")
+        mock_db_writer = _mock_db_writer()
+        mock_db_writer.write = AsyncMock(
+            side_effect=sqlite3.OperationalError("database is locked")
+        )
+
+        result = await update_source_data(source, mock_db_writer)
+
+        assert result["status"] == "failed"
+        assert result["error"] == "database is locked"
+
+
+class TestFetchOnOwnLoop:
+    """A source that parses synchronously must not stop the sync's event loop (#1240)."""
+
+    @pytest.mark.asyncio
+    async def test_blocking_parse_does_not_stop_the_event_loop(self):
+        source = _BlockingParseSource("blocking_source", parse_seconds=0.5)
+        mock_db_writer = _mock_db_writer()
+        ticks = 0
+
+        async def ticker() -> None:
+            nonlocal ticks
+            while True:
+                await asyncio.sleep(0.01)
+                ticks += 1
+
+        ticker_task = asyncio.create_task(ticker())
+        with patch("aletheia_probe.updater.sync_utils.DataSourceManager"):
+            result = await update_source_data(source, mock_db_writer)
+        ticker_task.cancel()
+
+        assert result["status"] == "success"
+        assert result["records_updated"] == 2
+        mock_db_writer.write.assert_awaited_once()
+        assert source.fetch_thread is not threading.main_thread()
+        # On the sync's loop the ticker would stand still for the whole parse.
+        assert ticks >= 20
 
 
 class TestUtilityFunctions:

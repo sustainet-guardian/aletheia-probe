@@ -3,9 +3,9 @@
 
 import asyncio
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, TypeVar
 
 from ..cache import DataSourceManager, RetractionCache
 from ..cache.connection_utils import get_configured_connection
@@ -14,6 +14,8 @@ from ..enums import NameType, UpdateStatus, UpdateType
 from ..logging_config import get_detail_logger, get_status_logger
 from ..normalizer import venue_key
 
+
+_T = TypeVar("_T")
 
 # (normalized_name, source_id, display_name, venue_key, venue_acronym,
 #  issn, eissn, publisher)
@@ -37,7 +39,14 @@ MIN_SHARE_FOR_STALE_REMOVAL = 0.5
 
 
 class AsyncDBWriter:
-    """Handles database writes asynchronously to prevent blocking."""
+    """Handles database writes asynchronously to prevent blocking.
+
+    During a sync the writer is the only one that writes to the cache: the
+    records of the sources and every other write of the sync (source
+    registration, update log, cleanup) run one after another in its queue.
+    SQLite allows one writer at a time; writes from elsewhere collided with
+    the writer's transactions and failed with "database is locked" (#1302).
+    """
 
     def __init__(self) -> None:
         """Initialize the database writer with an empty queue and loggers."""
@@ -74,14 +83,22 @@ class AsyncDBWriter:
 
     async def queue_write(
         self, source_name: str, list_type: str, journals: list[JournalDataDict]
-    ) -> None:
+    ) -> "asyncio.Future[dict[str, int]]":
         """Queue data for database writing.
 
         Args:
             source_name: Name of the data source
             list_type: Type of list (e.g., "predatory", "legitimate")
             journals: List of journal data dictionaries conforming to JournalDataDict structure
+
+        Returns:
+            A future that gets the write result (``total_records``,
+            ``unique_journals``, ``duplicates``) once the records are written,
+            or the error of the write.
         """
+        future: asyncio.Future[dict[str, int]] = (
+            asyncio.get_running_loop().create_future()
+        )
         self.status_logger.info(
             f"    DBWriter: Received {len(journals)} records from {source_name} for queuing"
         )
@@ -90,11 +107,78 @@ class AsyncDBWriter:
             f"record_count={len(journals)}, current_queue_size={self.write_queue.qsize()}"
         )
         await self.write_queue.put(
-            {"source_name": source_name, "list_type": list_type, "journals": journals}
+            {
+                "source_name": source_name,
+                "list_type": list_type,
+                "journals": journals,
+                "future": future,
+            }
         )
         self.status_logger.info(
             f"    DBWriter: Queued {len(journals)} records from {source_name}"
         )
+        return future
+
+    async def write(
+        self, source_name: str, list_type: str, journals: list[JournalDataDict]
+    ) -> dict[str, int]:
+        """Queue data for database writing and wait until it is written.
+
+        Args:
+            source_name: Name of the data source
+            list_type: Type of list (e.g., "predatory", "legitimate")
+            journals: List of journal data dictionaries
+
+        Returns:
+            The write result (``total_records``, ``unique_journals``,
+            ``duplicates``).
+
+        Raises:
+            sqlite3.Error, KeyError, ValueError, TypeError: The error of the
+                write; the source keeps its previous data (#1303).
+            RuntimeError: The writer task is not running.
+        """
+        self._require_running()
+        return await (await self.queue_write(source_name, list_type, journals))
+
+    async def queue_call(
+        self, func: Callable[..., _T], *args: Any
+    ) -> "asyncio.Future[_T]":
+        """Queue a blocking database call to run in the writer's sequence.
+
+        The call runs in a worker thread after the writes queued before it.
+
+        Args:
+            func: The blocking function that writes to the cache.
+            *args: Its arguments.
+
+        Returns:
+            A future that gets the function's result or its error.
+        """
+        future: asyncio.Future[_T] = asyncio.get_running_loop().create_future()
+        await self.write_queue.put({"call": func, "args": args, "future": future})
+        return future
+
+    async def run(self, func: Callable[..., _T], *args: Any) -> _T:
+        """Run a blocking database call in the writer's sequence and wait for it.
+
+        Args:
+            func: The blocking function that writes to the cache.
+            *args: Its arguments.
+
+        Returns:
+            The function's result.
+
+        Raises:
+            RuntimeError: The writer task is not running.
+        """
+        self._require_running()
+        return await (await self.queue_call(func, *args))
+
+    def _require_running(self) -> None:
+        """Raise instead of waiting forever for a writer that is not running."""
+        if self.writer_task is None:
+            raise RuntimeError("The database writer task is not running")
 
     async def _db_writer_loop(self) -> None:
         """Main database writer loop - processes write queue sequentially.
@@ -105,6 +189,8 @@ class AsyncDBWriter:
         self.detail_logger.debug("Database writer loop started")
         wrote = False
         while True:
+            source_name = ""
+            future: asyncio.Future[dict[str, int]] | None = None
             try:
                 self.detail_logger.debug("Waiting for next item from write queue")
                 write_data = await self.write_queue.get()
@@ -118,9 +204,14 @@ class AsyncDBWriter:
                         await asyncio.to_thread(self._update_planner_statistics)
                     break
 
+                if "call" in write_data:
+                    await self._run_call(write_data)
+                    continue
+
                 source_name = write_data["source_name"]
                 list_type = write_data["list_type"]
                 journals = write_data["journals"]
+                future = write_data.get("future")
 
                 self.status_logger.info(
                     f"    DBWriter: Processing {source_name} - Writing {len(journals)} records to database..."
@@ -138,6 +229,8 @@ class AsyncDBWriter:
                 )
 
                 wrote = True
+                if future is not None and not future.done():
+                    future.set_result(write_result)
                 total_records = write_result["total_records"]
                 unique_journals = write_result["unique_journals"]
                 duplicates = write_result["duplicates"]
@@ -162,6 +255,43 @@ class AsyncDBWriter:
                 self.detail_logger.exception(
                     f"Detailed database write error for {source_name}"
                 )
+                if source_name:
+                    await asyncio.to_thread(self._log_failed_write, source_name, e)
+                if future is not None and not future.done():
+                    future.set_exception(e)
+
+    async def _run_call(self, call_data: dict[str, Any]) -> None:
+        """Run one queued database call in a worker thread and settle its future."""
+        future = call_data["future"]
+        try:
+            result = await asyncio.to_thread(call_data["call"], *call_data["args"])
+        # The caller gets any error of its own function through the future.
+        except Exception as e:  # noqa: BLE001
+            self.detail_logger.exception(
+                f"Queued database call {call_data['call'].__name__} failed"
+            )
+            if not future.done():
+                future.set_exception(e)
+            return
+        if not future.done():
+            future.set_result(result)
+
+    def _log_failed_write(self, source_name: str, error: Exception) -> None:
+        """Record a failed write in the update log (blocking; run in a thread).
+
+        Without it the source kept its ``in_progress`` entry (#1303).
+        """
+        try:
+            DataSourceManager().log_update(
+                source_name,
+                UpdateType.FULL.value,
+                UpdateStatus.FAILED.value,
+                error_message=f"Database write error: {error}",
+            )
+        except sqlite3.Error:
+            self.detail_logger.exception(
+                f"Could not record the failed write of {source_name}"
+            )
 
     def _write_and_log(
         self, source_name: str, list_type: str, journals: list[JournalDataDict]
