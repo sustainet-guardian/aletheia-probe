@@ -225,6 +225,12 @@ aletheia-probe json --mode collect data/2601/
 aletheia-probe json --mode assess --output-dir results/2601/ data/2601/
 ```
 
+Each mode keeps its checkpoint in a state file of its own,
+`<state dir>/json-eval-collect-state.json` and
+`<state dir>/json-eval-assess-state.json`; `--state-file` names another one.
+With `--resume` (the default) a run continues from its file, so the state file
+of one run must not be given to a run on other input.
+
 The input files are written by two standalone commands of the package
 `aletheia_refparse`:
 

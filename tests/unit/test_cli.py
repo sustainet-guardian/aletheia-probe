@@ -628,6 +628,39 @@ class TestConfigCommand:
             assert "Config error" in result.output
 
 
+class TestJsonCommandStateFile:
+    """Default checkpoint file of the json command (#1238)."""
+
+    @staticmethod
+    def _state_file(runner, tmp_path, *args: str) -> str:
+        with patch(
+            "aletheia_probe.cli._async_json_eval_main", new_callable=AsyncMock
+        ) as mock_main:
+            result = runner.invoke(main, ["json", *args, str(tmp_path)])
+        assert result.exit_code == 0, result.output
+        return str(mock_main.call_args.kwargs["state_file"])
+
+    def test_collect_and_assess_have_their_own_default(self, runner, tmp_path):
+        collect = self._state_file(runner, tmp_path, "--mode", "collect")
+        assess = self._state_file(
+            runner, tmp_path, "--mode", "assess", "--output-dir", str(tmp_path)
+        )
+
+        assert collect != assess
+        assert collect.endswith("json-eval-collect-state.json")
+        assert assess.endswith("json-eval-assess-state.json")
+
+    def test_given_state_file_is_kept(self, runner, tmp_path):
+        state_file = str(tmp_path / "my-state.json")
+
+        assert (
+            self._state_file(
+                runner, tmp_path, "--mode", "collect", "--state-file", state_file
+            )
+            == state_file
+        )
+
+
 class TestSyncCommand:
     """Test cases for the sync command."""
 
