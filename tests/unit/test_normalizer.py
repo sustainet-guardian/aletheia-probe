@@ -1,8 +1,14 @@
 # SPDX-License-Identifier: MIT
 """Tests for input normalizer."""
 
+import os
+import subprocess  # nosec B404 - runs the test interpreter only
+import sys
+from pathlib import Path
+
 import pytest
 
+import aletheia_probe
 from aletheia_probe.normalizer import InputNormalizer
 
 
@@ -417,3 +423,30 @@ class TestInputNormalizer:
         query = normalizer.normalize(unicode_name)
         assert query.raw_input == unicode_name
         assert query.normalized_venue.name == "学术期刊"
+
+
+def test_aliases_do_not_depend_on_the_hash_seed() -> None:
+    """Aliases are part of the query identity: same order in every process (#1272)."""
+    code = (
+        "from aletheia_probe.normalizer import InputNormalizer;"
+        "print(InputNormalizer().normalize("
+        "'Proceedings of the 4th International Workshop on Texture Analysis "
+        "and Synthesis').normalized_venue.aliases)"
+    )
+    outputs = {
+        subprocess.run(  # nosec B603 - fixed interpreter and code
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=True,
+            env={
+                **os.environ,
+                "PYTHONHASHSEED": str(seed),
+                # The package under test, whatever the working directory
+                "PYTHONPATH": str(Path(aletheia_probe.__file__).parents[1]),
+            },
+        ).stdout.splitlines()[-1]
+        for seed in range(6)
+    }
+
+    assert len(outputs) == 1

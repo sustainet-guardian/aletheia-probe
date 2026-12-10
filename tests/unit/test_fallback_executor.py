@@ -110,6 +110,8 @@ async def test_automatic_fallback_returns_success_on_first_strategy() -> None:
     assert result.fallback_chain.attempts[0].strategy == FallbackStrategy.ISSN
     assert result.fallback_chain.attempts[0].success is True
     assert result.fallback_chain.attempts[0].match_confidence == 0.42
+    # The found data are in the result, not in the attempt (#1272)
+    assert result.fallback_chain.attempts[0].query_value is None
 
 
 @pytest.mark.asyncio

@@ -136,10 +136,11 @@ def automatic_fallback(
                         confidence = await executor.calculate_confidence(
                             result_data, strategy
                         )
+                        # No query_value: the found data are in the result,
+                        # and their text held the time of the lookup (#1272).
                         chain.log_attempt(
                             strategy,
                             success=True,
-                            query_value=str(result_data),
                             match_confidence=confidence,
                         )
 

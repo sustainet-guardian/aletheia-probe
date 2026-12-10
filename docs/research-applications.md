@@ -259,7 +259,12 @@ Aletheia-Probe does not provide data itself-it aggregates information from exter
 **Levels of Reproducibility**
 
 1. **Strong reproducibility** (same time, same configuration):
-   - Given the same input and cached data, the tool produces identical outputs
+   - Given the same input and cached data, the tool produces identical outputs,
+     except for the fields that describe the run itself: `timestamp`,
+     `processing_time`, `response_time`, `execution_time_ms`, the time of an
+     OpenAlex lookup (`openalex_data.fetched_at`), and whether a backend result
+     came from the cache (`cached`, `from_cache`). With `--workers` above 1 the
+     last depends on which worker asked first, since workers share the cache.
    - Assessment logic is deterministic
    - All API responses are cached after first query
 
