@@ -135,12 +135,20 @@ extracted. The cleanup removes braces, `~` and the escapes `\&`, `\%`, `\_`,
 `\$`, `\#`; it turns accent commands into the accented letter (for example
 `\"u` becomes `ü`, `\'\i` becomes `í`); and it turns `\ss`, `\o`, `\O`,
 `\ae`, `\AE`, `\oe`, `\OE`, `\aa`, `\AA`, `\l`, `\L` into the letter they
-stand for; a dotless `\i` or `\j` without an accent becomes `i` or `j`. A
-command with braced arguments is replaced by the text of its last argument
-(`\emph{talk}` becomes `talk`, `\href{url}{text}` becomes `text`); a command with an empty first argument (`\apj{}`) stays a macro.
-Other macros stay as they are. The BibTeX-only fields are raw
-BibTeX text. The tool applies its own LaTeX cleanup when it reads them, as it
-does for BibTeX input.
+stand for when they are part of a word (`Preu{\ss}ischen`); alone they stay
+macros, because astronomy bibliographies use `\aa` for a journal. A dotless
+`\i` or `\j` without an accent becomes `i` or `j`. A line break `\\`, a
+control space `\ ` and `\textbackslash`, `\textbar`, `\textquotesingle`
+become a space, `\`, `|` and `'`. A LaTeX text command with a braced argument
+is replaced by the text of its (last) argument: `\emph{talk}` becomes `talk`,
+`\href{url}{text}` becomes `text`. `\color`, `\hspace` and `\vspace` are
+removed with their argument. Any other command with a braced argument is taken
+for a macro of the document and stays, apart from its argument
+(`\FOCS{1997}` becomes `\FOCS 1997`); a command with an empty argument
+(`\apj{}`) stays a macro. Other macros stay as they are. The BibTeX-only
+fields are raw BibTeX text. The tool reads every field, and `.bib` files in
+`bibtex` and `mass-eval`, with the same cleanup (`aletheia_refparse.bibtex.clean_latex`);
+it then removes math mode and expands the macros that are left.
 
 `authors` is `null` when the entry has no author names (never an empty string).
 

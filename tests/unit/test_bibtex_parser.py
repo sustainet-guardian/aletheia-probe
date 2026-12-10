@@ -709,14 +709,14 @@ class TestBibtexParser:
 
 @article{test_quotes,
     title={Article with Quotes},
-    journal={Journal of \\"Research\\"},
+    journal={Journal of "Research" f\\"ur Things},
     author={Another Author},
     year={2024}
 }
 
 @article{test_multiple,
     title={Multiple Escapes},
-    journal={Test \\& Review: \\"Quality\\" \\% Assessment},
+    journal={Test \\& Review: "Quality" \\% Assessment},
     author={Third Author},
     year={2025}
 }
@@ -732,13 +732,40 @@ class TestBibtexParser:
         entry1 = [e for e in entries if e.key == "test_latex_escapes"][0]
         assert entry1.journal_name == "Computers & Security"
 
-        # Check second entry with quote escapes
+        # Check second entry: plain quotes stay, \" is the umlaut as in LaTeX
         entry2 = [e for e in entries if e.key == "test_quotes"][0]
-        assert entry2.journal_name == 'Journal of "Research"'
+        assert entry2.journal_name == 'Journal of "Research" für Things'
 
         # Check third entry with multiple escapes
         entry3 = [e for e in entries if e.key == "test_multiple"][0]
         assert entry3.journal_name == 'Test & Review: "Quality" % Assessment'
+
+    @pytest.mark.parametrize(
+        ("journal", "expected"),
+        [
+            # #1296: a command with a braced argument gives its last argument
+            ("\\href{https://doi.org/10.1038/x}{Nature}", "Nature"),
+            ("Proc. 28th Conf. (\\mbox{EUSIPCO})", "Proc. 28th Conf. (EUSIPCO)"),
+            ("23\\textsuperscript{rd} Annual Conference", "23rd Annual Conference"),
+            # #1297: a dotless i without an accent is the plain letter
+            (
+                "Revista Mexicana de Astronom{\\i}a y Astrof{\\i}sica",
+                "Revista Mexicana de Astronomia y Astrofisica",
+            ),
+            ("8$^{th}$ Workshop on Things", "8th Workshop on Things"),
+        ],
+    )
+    def test_latex_commands_in_journal(self, tmp_path, journal, expected):
+        """The BibTeX path reads LaTeX with the cleanup of aletheia_refparse."""
+        test_file = tmp_path / "commands.bib"
+        test_file.write_text(
+            "@article{k, title={T}, author={A}, year={2024}, journal={"
+            + journal
+            + "}}\n",
+            encoding="utf-8",
+        )
+        entries, _, _ = BibtexParser.parse_bibtex_file(test_file)
+        assert [e.journal_name for e in entries] == [expected]
 
     def test_conference_name_normalization(self, tmp_path):
         """Test normalization of conference names to reduce variations."""

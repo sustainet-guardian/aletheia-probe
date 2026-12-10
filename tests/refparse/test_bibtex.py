@@ -98,6 +98,30 @@ def test_source_hash_is_stable() -> None:
         ),
         ("\\url{http://example.org/a_b}", "http://example.org/a_b"),
         ("\\href{https://doi.org/10.1038/x} {Nature}", "Nature"),
+        # Line breaks, control spaces and text symbols.
+        ("Phys.\\ Rev.\\ Lett.", "Phys. Rev. Lett."),
+        ("Quasioptical\\\\ Propagation", "Quasioptical Propagation"),
+        ("{\\textbackslash}apj", "\\apj"),
+        ("Genes{\\textbar}Genomes", "Genes|Genomes"),
+        # A special letter alone is a macro (\aa is a journal in astronomy).
+        ("\\aa", "\\aa"),
+        ("{\\aa}rhus", "århus"),
+        ("Medd.\\ fr\\aa n Lunds", "Medd. från Lunds"),
+        (
+            "Global {{Analysis}}\\textendash{{Analysis}}",
+            "Global Analysis\u2013Analysis",
+        ),
+        # Fixed argument counts of LaTeX commands; macros of the document stay.
+        ("\\emph{X} {Y}", "X Y"),
+        ("\\color{red}{Red} Journal", "Red Journal"),
+        ("\\hspace{-1pt}Vision", "Vision"),
+        ("\\FOCS{1997}", "\\FOCS 1997"),
+        # Escaped LaTeX from reference managers.
+        (
+            "Computing in Science {\\textbackslash}{\\&} Engineering",
+            "Computing in Science & Engineering",
+        ),
+        ("HPC {\\textbackslash}textbar Altair", "HPC | Altair"),
         ("\\bibinfo{journal}{\\emph{Phys. Rev.}} B", "Phys. Rev. B"),
         ("\\textbf{\\emph{Nested}} Name", "Nested Name"),
         ("\\emph {Spaced} out", "Spaced out"),
@@ -107,6 +131,8 @@ def test_source_hash_is_stable() -> None:
 )
 def test_clean_latex(raw: str, expected: str) -> None:
     assert clean_latex(raw) == expected
+    # Cleaning twice (ap-arxiv2json, then aletheia-probe json) changes nothing.
+    assert clean_latex(expected) == expected
 
 
 def test_invalid_bibtex_raises_when_relaxed_is_not_allowed(tmp_path: Path) -> None:

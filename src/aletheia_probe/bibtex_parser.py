@@ -20,6 +20,8 @@ from pybtex.database import (  # type: ignore
 )
 from pybtex.scanner import PybtexError, PybtexSyntaxError  # type: ignore
 
+from aletheia_refparse.bibtex import clean_latex
+
 from .acronym_resolution import AcronymResolver
 from .logging_config import get_detail_logger, get_status_logger
 from .models import BibtexEntry, VenueType
@@ -235,95 +237,6 @@ _JOURNAL_RE: re.Pattern[str] = re.compile(
     r"|american\s+journal\b",
     re.IGNORECASE,
 )
-
-
-# LaTeX accent commands: accent -> (base char -> accented char)
-_LATEX_ACCENTS: dict[str, dict[str, str]] = {
-    "^": {  # Circumflex
-        "a": "â",
-        "e": "ê",
-        "i": "î",
-        "o": "ô",
-        "u": "û",
-        "A": "Â",
-        "E": "Ê",
-        "I": "Î",
-        "O": "Ô",
-        "U": "Û",
-    },
-    "'": {  # Acute
-        "a": "á",
-        "e": "é",
-        "i": "í",
-        "o": "ó",
-        "u": "ú",
-        "A": "Á",
-        "E": "É",
-        "I": "Í",
-        "O": "Ó",
-        "U": "Ú",
-        "c": "ć",
-        "n": "ń",
-        "s": "ś",
-        "z": "ź",
-    },
-    "`": {  # Grave
-        "a": "à",
-        "e": "è",
-        "i": "ì",
-        "o": "ò",
-        "u": "ù",
-        "A": "À",
-        "E": "È",
-        "I": "Ì",
-        "O": "Ò",
-        "U": "Ù",
-    },
-    "~": {  # Tilde
-        "a": "ã",
-        "n": "ñ",
-        "o": "õ",
-        "A": "Ã",
-        "N": "Ñ",
-        "O": "Õ",
-    },
-    '"': {  # Umlaut/diaeresis
-        "a": "ä",
-        "e": "ë",
-        "i": "ï",
-        "o": "ö",
-        "u": "ü",
-        "A": "Ä",
-        "E": "Ë",
-        "I": "Ï",
-        "O": "Ö",
-        "U": "Ü",
-    },
-    "c": {  # Cedilla
-        "c": "ç",
-        "C": "Ç",
-    },
-}
-
-
-def _build_latex_accent_substitutions() -> tuple[tuple[re.Pattern[str], str], ...]:
-    """Compile the accent patterns once, in the order they are applied."""
-    substitutions: list[tuple[re.Pattern[str], str]] = []
-    for accent, char_map in _LATEX_ACCENTS.items():
-        for base_char, accented_char in char_map.items():
-            # Braced and non-braced forms, with one or two backslashes:
-            # \^{e}, \^e, \\^{e}, \\^e
-            for pattern in (
-                rf"\\{re.escape(accent)}{{{base_char}}}",
-                rf"\\{re.escape(accent)}{base_char}",
-                rf"\\\\{re.escape(accent)}{{{base_char}}}",
-                rf"\\\\{re.escape(accent)}{base_char}",
-            ):
-                substitutions.append((re.compile(pattern), accented_char))
-    return tuple(substitutions)
-
-
-_LATEX_ACCENT_SUBSTITUTIONS = _build_latex_accent_substitutions()
 
 
 class BibtexParser:
@@ -925,155 +838,27 @@ class BibtexParser:
             return None
 
     @staticmethod
-    def _strip_latex_formatting_commands(value: str) -> str:
-        """Strip LaTeX formatting commands while preserving their content.
+    def _strip_latex_math(value: str) -> str:
+        """Remove LaTeX math mode, keeping ordinals.
 
-        Removes LaTeX commands like \\textcolor{blue}{content} and \\textbf{content}
-        while keeping the actual content. Also removes LaTeX math mode content.
+        Runs after clean_latex, which has removed the braces.
 
         Args:
-            value: BibTeX field value that may contain LaTeX formatting commands
+            value: Field value after clean_latex
 
         Returns:
-            Value with LaTeX formatting commands stripped, content preserved
+            Value without math mode content
 
         Examples:
-            "\\textcolor{blue}{IEEE Conference}" -> "IEEE Conference"
-            "\\textbf{Important}" -> "Important"
-            "\\emph{emphasized text}" -> "emphasized text"
-            "8$^{th}$ Workshop" -> "8th Workshop"
-            "$\\text{8}^\\text{th}$" -> "8th"
+            "8$^th$ Workshop" -> "8th Workshop" (from 8$^{th}$)
+            "$8^th$" -> "8th" (from $\\text{8}^\\text{th}$)
+            "Sets $x$ and $y$" -> "Sets and"
         """
-        # First, handle LaTeX math mode ordinals like $\text{8}^\text{th}$ or $8^{th}$
-        # Extract the number and ordinal suffix, discard the rest
-        # Pattern: $\text{N}^\text{th}$ or $N^{th}$ or similar
-        ordinal_pattern = r"\$\\?t?e?x?t?\{?(\d+)\}?\^\\?t?e?x?t?\{?(st|nd|rd|th)\}?\$"
+        ordinal_pattern = r"\$\s*(\d+)\s*\^\s*(st|nd|rd|th)\s*\$"
         value = re.sub(ordinal_pattern, r"\1\2", value, flags=re.IGNORECASE)
-
-        # Handle ordinal suffix in math mode without number: 8$^{th}$ -> 8th
-        suffix_only_pattern = r"\$\^\\?t?e?x?t?\{?(st|nd|rd|th)\}?\$"
+        suffix_only_pattern = r"\$\s*\^\s*(st|nd|rd|th)\s*\$"
         value = re.sub(suffix_only_pattern, r"\1", value, flags=re.IGNORECASE)
-
-        # Remove any remaining LaTeX math mode content ($...$)
-        # This handles cases like $\alpha$ or other math symbols
-        value = re.sub(r"\$[^$]*\$", "", value)
-
-        # Handle commands with two arguments: \command{arg1}{arg2} -> arg2
-        # This handles \textcolor{blue}{content}, \colorbox{color}{content}, etc.
-        # Use non-greedy matching and handle nested braces
-        two_arg_pattern = (
-            r"\\(?:textcolor|colorbox|fcolorbox|hyperref)\s*\{[^{}]*\}\s*\{([^{}]*)\}"
-        )
-        while re.search(two_arg_pattern, value):
-            value = re.sub(two_arg_pattern, r"\1", value)
-
-        # Handle commands with one argument: \command{arg} -> arg
-        # This handles \textbf{}, \textit{}, \emph{}, \underline{}, etc.
-        one_arg_commands = [
-            "textbf",
-            "textit",
-            "texttt",
-            "textrm",
-            "textsf",
-            "textsc",
-            "emph",
-            "underline",
-            "sout",
-            "uline",
-            "uwave",
-            "bfseries",
-            "itshape",
-            "mbox",
-            "hbox",
-            "vbox",
-        ]
-        one_arg_pattern = r"\\(?:" + "|".join(one_arg_commands) + r")\s*\{([^{}]*)\}"
-        while re.search(one_arg_pattern, value):
-            value = re.sub(one_arg_pattern, r"\1", value)
-
-        return value
-
-    @staticmethod
-    def _convert_latex_accents(value: str) -> str:
-        """Convert LaTeX accent commands to Unicode characters.
-
-        LaTeX uses accent commands like \\^{e}, \\'{a}, etc. These should
-        be converted to their Unicode equivalents (ê, á, etc.).
-
-        Args:
-            value: Text with potential LaTeX accent commands
-
-        Returns:
-            Text with Unicode accent characters
-
-        Examples:
-            "intelig\\^{e}ncia" -> "inteligência"
-            "caf\\'e" -> "café"
-            "na\\"ive" -> "naïve"
-        """
-        # Every accent command starts with a backslash.
-        if "\\" not in value:
-            return value
-        for pattern, accented_char in _LATEX_ACCENT_SUBSTITUTIONS:
-            value = pattern.sub(accented_char, value)
-        return value
-
-    @staticmethod
-    def _clean_latex_escapes(value: str) -> str:
-        """Clean LaTeX escape sequences from BibTeX field values.
-
-        BibTeX files often contain LaTeX escape sequences like \\& or \\'
-        that need to be converted to their actual characters for proper
-        database matching and display.
-
-        Args:
-            value: BibTeX field value that may contain LaTeX escape sequences
-
-        Returns:
-            Value with LaTeX escape sequences converted to actual characters
-
-        Examples:
-            "Computers \\& Security" -> "Computers & Security"
-            "Journal of \\"Research\\"" -> 'Journal of "Research"'
-            "Test\\_Case" -> "Test_Case"
-        """
-        # Map of LaTeX escape sequences to their actual characters
-        # Handle both single and double backslash patterns
-        escape_mappings = [
-            (r"\\\\&", "&"),  # Double backslash (raw string in files)
-            (r"\\&", "&"),  # Single backslash
-            (r"\\\\'", "'"),
-            (r"\\'", "'"),
-            (r'\\\\"', '"'),
-            (r'\\"', '"'),
-            (r"\\\\{", "{"),
-            (r"\\{", "{"),
-            (r"\\\\}", "}"),
-            (r"\\}", "}"),
-            (r"\\\\\$", "$"),
-            (r"\\\$", "$"),
-            (r"\\\\%", "%"),
-            (r"\\%", "%"),
-            (r"\\\\#", "#"),
-            (r"\\#", "#"),
-            (r"\\\\_", "_"),
-            (r"\\_", "_"),
-            # LaTeX space commands
-            (r"\\\\ ", " "),  # Double backslash + space (forced space)
-            (r"\\ ", " "),  # Single backslash + space (forced space)
-        ]
-
-        # Apply all escape sequence replacements
-        for pattern, replacement in escape_mappings:
-            value = re.sub(pattern, replacement, value)
-
-        # Replace LaTeX non-breaking space (~) with regular space
-        value = value.replace("~", " ")
-
-        # Clean up multiple spaces
-        value = re.sub(r"\s+", " ", value)
-
-        return value.strip()
+        return re.sub(r"\$[^$]*\$", "", value)
 
     @staticmethod
     def _expand_latex_journal_macros(value: str) -> str:
@@ -1142,25 +927,18 @@ class BibtexParser:
             "\\textcolor{blue}{IEEE Conference}" -> "IEEE Conference"
             "intelig\\^{e}ncia" -> "inteligência"
         """
-        # First, convert LaTeX accents to Unicode (must happen before escape cleaning)
-        value = BibtexParser._convert_latex_accents(value)
+        # LaTeX to text: the same cleanup as aletheia_refparse uses when it
+        # extracts entries for the json command, so both paths read a field
+        # the same way.
+        value = clean_latex(value)
 
-        # Then, strip LaTeX formatting commands (e.g., \textcolor{blue}{text} -> text)
-        # This must happen before brace removal to preserve the structure
-        value = BibtexParser._strip_latex_formatting_commands(value)
+        # Then math mode: ordinals such as $8^th$ become 8th, other math goes.
+        value = BibtexParser._strip_latex_math(value)
 
-        # Then, expand LaTeX journal macros (e.g., \pasp -> PASP or full name)
+        # Then expand the macros that are left (e.g., \pasp -> PASP or full name)
         value = BibtexParser._expand_latex_journal_macros(value)
 
-        # Then, clean LaTeX escape sequences
-        value = BibtexParser._clean_latex_escapes(value)
-
-        # Finally, remove nested curly braces iteratively until none remain
-        # This handles multiple levels like {{{text}}} -> {{text}} -> {text} -> text
-        while re.search(r"\{[^{}]*\}", value):
-            value = re.sub(r"\{([^{}]*)\}", r"\1", value)
-
-        return value.strip()
+        return re.sub(r"\s+", " ", value).strip()
 
     @staticmethod
     def _get_preprint_check_content(entry: Entry) -> str:

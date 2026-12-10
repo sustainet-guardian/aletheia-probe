@@ -29,7 +29,7 @@ from .identity import identity_basis
 from .record import Entry, SourceRecord, sha256_of_bytes
 
 
-PARSER_VERSION = "0.4.6"
+PARSER_VERSION = "0.4.7"
 
 # The environment is thebibliography, or mcitethebibliography (achemso, mciteplus),
 # which has the same \bibitem entries. The starred form (thebibliography*) is read the same way.
