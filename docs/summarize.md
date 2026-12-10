@@ -69,7 +69,7 @@ other sources, so many records with a list match are assessed `legitimate` or
 
 The counts replace the term "broad" of the arXiv 2025 study, which counted
 records with a non-empty `predatory_list_hits`. That field holds only lists
-whose result is `predatory`, so the hijacked list was not part of it. The new
+whose result is `predatory`, so the hijacked lists were not part of it. The new
 names say what is counted: a match on a list, not a citation of a predatory
 venue.
 

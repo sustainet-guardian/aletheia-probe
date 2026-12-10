@@ -39,7 +39,7 @@ def test_cloned_source_basics(mocked_config):
     """Test basic source metadata for UGC cloned list."""
     source = UgcCareClonedSource()
     assert source.get_name() == "ugc_care_cloned"
-    assert source.get_list_type() == AssessmentType.PREDATORY
+    assert source.get_list_type() == AssessmentType.HIJACKED
 
 
 def test_delisted_source_basics(mocked_config):
@@ -53,7 +53,7 @@ def test_cloned_group2_source_basics(mocked_config):
     """Test basic source metadata for UGC cloned Group II list."""
     source = UgcCareClonedGroup2Source()
     assert source.get_name() == "ugc_care_cloned_group2"
-    assert source.get_list_type() == AssessmentType.PREDATORY
+    assert source.get_list_type() == AssessmentType.HIJACKED
 
 
 def test_included_group1_source_basics(mocked_config):
@@ -146,6 +146,29 @@ def test_parse_cloned_list_records(mocked_config):
     assert entries[0]["metadata"]["original_title"] == "Original Journal"
     assert entries[1]["issn"] == "7777-8888"
     assert entries[1]["journal_name"] == "Another Cloned"
+
+
+def test_parse_cloned_records_with_language_note(mocked_config):
+    """The language note after the title is not part of the journal name (#1299)."""
+    source = UgcCareClonedSource()
+    html = """
+    <tr><td><p>1</p></td>
+      <td>Title - <i>Journal of Computer Science</i><br /> <br />
+        Language : English<br />Publisher : Science Publications<br />
+        ISSN : 1549-3636<br />URL : NA</td>
+      <td>Title - <i>Journal of Computer Science</i><br /> <br />
+        Language : English<br />Publisher : Fake House<br />
+        ISSN : 1549-3636<br />URL : http://clone.example</td>
+    </tr>
+    """
+
+    entries = source._parse_entries(html)
+
+    assert len(entries) == 1
+    assert entries[0]["journal_name"] == "Journal of Computer Science"
+    assert "language" not in entries[0]["normalized_name"].lower()
+    assert entries[0]["publisher"] == "Fake House"
+    assert entries[0]["issn"] == "1549-3636"
 
 
 def test_parse_cloned_group2_list_records(mocked_config):

@@ -151,7 +151,7 @@ class UgcCareClonedSource(UgcCareListSource):
         super().__init__(
             source_name="ugc_care_cloned",
             source_url=config.data_source_urls.ugc_care_cloned_url,
-            list_type=AssessmentType.PREDATORY,
+            list_type=AssessmentType.HIJACKED,
         )
 
     def _parse_entries(self, html_content: str) -> list[dict[str, Any]]:
@@ -248,7 +248,7 @@ class UgcCareClonedSource(UgcCareListSource):
         """Extract ordered sides (included/cloned) from one clone-page record."""
         title_matches = list(
             re.finditer(
-                r"Title\s*-\s*(.+?)(?=\s+(?:URL|Publisher|ISSN|E-ISSN|Title\s*-|$))",
+                r"Title\s*-\s*(.+?)(?=\s+(?:Language|URL|Publisher|ISSN|E-ISSN|Title\s*-|$))",
                 record,
                 re.IGNORECASE | re.DOTALL,
             )
@@ -268,7 +268,7 @@ class UgcCareClonedSource(UgcCareListSource):
             segment = record[start:end]
 
             publisher_match = re.search(
-                r"Publisher\s*:?\s*(.+?)(?=\s+(?:ISSN|E-ISSN|$))",
+                r"Publisher\s*:?\s*(.+?)(?=\s+(?:Language|ISSN|E-ISSN|$))",
                 segment,
                 re.IGNORECASE | re.DOTALL,
             )
@@ -300,7 +300,7 @@ class UgcCareClonedGroup2Source(UgcCareClonedSource):
             self,
             source_name="ugc_care_cloned_group2",
             source_url=config.data_source_urls.ugc_care_cloned_group2_url,
-            list_type=AssessmentType.PREDATORY,
+            list_type=AssessmentType.HIJACKED,
         )
 
     def _parse_entries(self, html_content: str) -> list[dict[str, Any]]:

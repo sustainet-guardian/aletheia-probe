@@ -77,8 +77,8 @@ This tool acts as a **data aggregator** - it doesn't provide data itself, but co
 
 - **DOAJ** - Directory of Open Access Journals
 - **Beall's List** - Historical predatory journal archives
-- **UGC-CARE Cloned (Group I)** - UGC-CARE discontinued cloned journal list
-- **UGC-CARE Cloned (Group II)** - UGC-CARE discontinued cloned journal list
+- **UGC-CARE Cloned (Group I)** - UGC-CARE discontinued cloned journal list (list type `hijacked`)
+- **UGC-CARE Cloned (Group II)** - UGC-CARE discontinued cloned journal list (list type `hijacked`)
 - **UGC-CARE Delisted (Group II)** - UGC-CARE discontinued delisted journal list
 - **UGC-CARE Included from Clone Page (Group I/II)** - Left-side included journals from public clone-correction pages
 - **Algerian Ministry** - Algerian Ministry of Higher Education predatory journals list
@@ -122,8 +122,8 @@ These provide authoritative yes/no decisions for journals they cover:
 | **DOAJ** | Legitimate OA journals | 22,000+ journals | Gold standard for open access legitimacy |
 | **Scopus** (optional) | Legitimate indexed journals | 30,000+ journals | Major subscription and OA journals |
 | **Beall's List** | Predatory journal archives | ~2,900 entries | Historically identified predatory publishers |
-| **UGC-CARE Cloned (Group I)** | Cloned journals | ~80 entries | Public UGC-CARE discontinued Group I clone list |
-| **UGC-CARE Cloned (Group II)** | Cloned journals | ~114 entries | Public UGC-CARE discontinued Group II clone list |
+| **UGC-CARE Cloned (Group I)** | Hijacked (cloned) journals | ~80 entries | Public UGC-CARE discontinued Group I clone list |
+| **UGC-CARE Cloned (Group II)** | Hijacked (cloned) journals | ~114 entries | Public UGC-CARE discontinued Group II clone list |
 | **UGC-CARE Delisted (Group II)** | Delisted journals | ~12 entries | Public UGC-CARE discontinued Group II delisted list |
 | **UGC-CARE Included from Clone Page (Group I)** | Included journals | ~80 entries | Left-side included journals from Group I clone-correction page |
 | **UGC-CARE Included from Clone Page (Group II)** | Included journals | ~114 entries | Left-side included journals from Group II clone-correction page |
