@@ -24,7 +24,7 @@ from .identity import identity_basis
 from .record import Entry, SourceRecord, sha256_of_bytes
 
 
-PARSER_VERSION = "0.2.2"
+PARSER_VERSION = "0.2.3"
 
 _FIELDS = (
     "journal",
@@ -38,6 +38,21 @@ _FIELDS = (
 )
 
 _ESCAPES = {"\\&": "&", "\\%": "%", "\\_": "_", "\\$": "$", "\\#": "#"}
+# Line break (\\) and control space (\ ) are a space; applied before _ESCAPES.
+_SPACES_RE = re.compile(r"\\\\(?:\[[^\]]*\])?|\\ ")
+# Text symbols (written {\textbackslash} or \textbackslash{} in BibTeX).
+_SYMBOLS_RE = re.compile(
+    r"\\(textbackslash|textbar|textquotesingle|textendash|textemdash)"
+    r"(?![A-Za-z])(?:\{\})?"
+)
+_MAX_PASSES = 5
+_SYMBOLS = {
+    "textbackslash": "\\",
+    "textbar": "|",
+    "textquotesingle": "'",
+    "textendash": "\u2013",
+    "textemdash": "\u2014",
+}
 
 # Accent commands: symbol accents (\"u) and letter accents (\v{s}, \c c).
 _SYMBOL_ACCENTS = {
@@ -81,9 +96,53 @@ _SPECIAL_LETTERS = {
     "i": "i",
     "j": "j",
 }
-_SPECIAL_RE = re.compile(r"\\(" + "|".join(_SPECIAL_LETTERS) + r")(?![A-Za-z])")
+# TeX drops the space after a control word: fr\\aa n is "från".
+_SPECIAL_RE = re.compile(
+    r"\\(" + "|".join(_SPECIAL_LETTERS) + r")(?![A-Za-z])(?P<space> (?=[A-Za-z]))?"
+)
 # A control word followed by a brace group, such as \emph{x} or \href{u}{t}.
-_COMMAND_RE = re.compile(r"\\[A-Za-z]+\s*(?=\{)")
+_COMMAND_RE = re.compile(r"\\([A-Za-z]+)\s*(?=\{)")
+# LaTeX commands whose last argument is the printed text.
+_TEXT_COMMANDS = frozenset(
+    {
+        "emph", "textit", "textbf", "textsl", "textsc", "textup", "textmd",
+        "textrm", "textsf", "texttt", "textnormal", "text", "underline",
+        "uline", "uwave", "sout", "mbox", "hbox", "fbox", "makebox",
+        "textsuperscript", "textsubscript", "mathrm", "mathit", "mathbf",
+        "mathsf", "mathtt", "mathnormal", "ensuremath", "rm", "it", "bf",
+        "sl", "sc", "tt", "em", "sf", "url", "nolinkurl", "href", "hyperref",
+        "textcolor", "colorbox", "fcolorbox", "bibinfo", "texorpdfstring",
+        "protect", "noopsort", "relax",
+    }
+)  # fmt: skip
+# LaTeX commands whose arguments are not text (a colour, a length).
+_NON_TEXT_COMMANDS = frozenset({"color", "hspace", "vspace", "hskip", "vskip"})
+# Number of braced arguments of these commands where it is not one.
+_ARGUMENT_COUNT = {
+    "href": 2,
+    "textcolor": 2,
+    "colorbox": 2,
+    "bibinfo": 2,
+    "texorpdfstring": 2,
+    "fcolorbox": 3,
+}
+
+
+def _special_letter(match: re.Match[str]) -> str:
+    """Replace a special letter command that is part of a word.
+
+    A command that stands alone, such as the whole value \\aa, is left as a
+    macro: astronomy bibliographies use \\aa for a journal, not for å.
+    """
+    if match.group("space"):
+        # The dropped space joins the letter to the next word.
+        return _SPECIAL_LETTERS[match.group(1)]
+    text = match.string
+    before = text[: match.start()].rstrip("{")
+    after = re.sub(r"^(?:\{\}|\})+", "", text[match.end() :])
+    if (before and before[-1].isalpha()) or (after and after[0].isalpha()):
+        return _SPECIAL_LETTERS[match.group(1)]
+    return match.group(0)
 
 
 def _accented(match: re.Match[str]) -> str:
@@ -118,19 +177,28 @@ def _brace_group_end(text: str, start: int) -> int | None:
 
 
 def _command_arguments(text: str) -> str:
-    """Replace each command with braced arguments by the text of its last argument.
+    """Replace each command with braced arguments by text.
 
     Removing only the braces would join the command name to its argument
-    (\\emph{talk} would become \\emphtalk). Of several arguments the last is the
-    printed text (\\href{url}{text}, \\bibinfo{journal}{name},
-    \\texorpdfstring{tex}{text}). A command with an empty first argument, such
-    as \\apj{}, stays a macro.
+    (\\emph{talk} would become \\emphtalk). A LaTeX text command gives the text
+    of its last argument (\\emph{talk}, \\href{url}{text},
+    \\bibinfo{journal}{name}); a command whose arguments are not text
+    (\\color{red}, \\hspace{1pt}) goes. Any other command is taken for a macro
+    of the document: it stays, separated from the text of its arguments
+    (\\FOCS{1997} becomes \\FOCS 1997). A command with an empty first argument,
+    such as \\apj{}, stays a macro.
     """
     out: list[str] = []
     pos = 0
     for match in _COMMAND_RE.finditer(text):
         if match.start() < pos:
             continue
+        name = match.group(1)
+        known = name in _TEXT_COMMANDS or name in _NON_TEXT_COMMANDS
+        # A known command takes its number of arguments, with spaces allowed
+        # between them as in TeX; a macro of the document takes the groups
+        # that follow it directly.
+        limit = _ARGUMENT_COUNT.get(name, 1) if known else None
         groups: list[str] = []
         end = match.end()
         while end < len(text) and text[end] == "{":
@@ -139,14 +207,21 @@ def _command_arguments(text: str) -> str:
                 break
             groups.append(text[end + 1 : group_end - 1])
             end = group_end
-            following = re.match(r"\s*(?=\{)", text[end:])
-            if following is None:
+            if limit is not None and len(groups) == limit:
                 break
-            end += following.end()
+            gap = re.match(r"\s*(?=\{)", text[end:]) if known else None
+            if gap is not None:
+                end += gap.end()
         if not groups or not groups[0].strip():
             continue
+        if limit is not None and len(groups) < limit:
+            continue
         out.append(text[pos : match.start()])
-        out.append(_command_arguments(groups[-1]))
+        if name in _TEXT_COMMANDS:
+            out.append(_command_arguments(groups[-1]))
+        elif name not in _NON_TEXT_COMMANDS:
+            arguments = " ".join(_command_arguments(group) for group in groups)
+            out.append(f"\\{name} {arguments}")
         pos = end
     out.append(text[pos:])
     return "".join(out)
@@ -156,20 +231,39 @@ def clean_latex(value: str) -> str:
     """Remove LaTeX markup that has a plain-text form, and braces.
 
     Accent commands (for example \\"u, \\'\\i, \\c{c}) become the accented
-    letter. Special letters (\\ss, \\o, \\ae, a dotless \\i) and simple escapes
-    (\\&, \\%) are replaced. A command with braced arguments (\\emph{x},
-    \\href{url}{x}) is replaced by the text of its last argument. Other macros are left
+    letter. Special letters (\\ss, \\o, \\ae, a dotless \\i) inside a word,
+    simple escapes (\\&, \\%), line breaks, control spaces and the symbols
+    \\textbackslash, \\textbar, \\textquotesingle, \\textendash, \\textemdash
+    are replaced. Commands with
+    braced arguments are handled by _command_arguments. Other macros are left
     as they are.
 
     Args:
         value: The raw field value as written in the file.
 
     Returns:
-        The cleaned value with whitespace collapsed.
+        The cleaned value with whitespace collapsed. Cleaning it again
+        gives the same value.
     """
+    # A value exported with escaped LaTeX ({\textbackslash}{\&}) holds new
+    # markup after one pass; repeat until nothing changes, so that cleaning a
+    # cleaned value changes nothing.
+    text = value
+    for _ in range(_MAX_PASSES):
+        cleaned = _clean_once(text)
+        if cleaned == text:
+            break
+        text = cleaned
+    return text
+
+
+def _clean_once(value: str) -> str:
+    """One pass of clean_latex."""
     text = _ACCENT_RE.sub(_accented, value)
-    text = _SPECIAL_RE.sub(lambda m: _SPECIAL_LETTERS[m.group(1)], text)
+    text = _SPECIAL_RE.sub(_special_letter, text)
+    text = _SYMBOLS_RE.sub(lambda m: _SYMBOLS[m.group(1)], text)
     text = _command_arguments(text)
+    text = _SPACES_RE.sub(" ", text)
     for escaped, plain in _ESCAPES.items():
         text = text.replace(escaped, plain)
     text = text.replace("~", " ").replace("{", "").replace("}", "")

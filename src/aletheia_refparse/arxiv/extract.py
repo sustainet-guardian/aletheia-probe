@@ -54,7 +54,7 @@ from .member import SLIM_SUFFIX, read_member, read_slim
 from .texmeta import document_meta, file_head
 
 
-EXTRACTOR_VERSION = "schema5-0.8.3"
+EXTRACTOR_VERSION = "schema5-0.8.4"
 SCHEMA_VERSION = "5"
 # Fields read from the BibTeX text and added to every entry (Schema 3).
 EXTRA_BIB_FIELDS = (
