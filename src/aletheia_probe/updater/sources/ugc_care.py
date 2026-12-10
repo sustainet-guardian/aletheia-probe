@@ -248,7 +248,7 @@ class UgcCareClonedSource(UgcCareListSource):
         """Extract ordered sides (included/cloned) from one clone-page record."""
         title_matches = list(
             re.finditer(
-                r"Title\s*-\s*(.+?)(?=\s+(?:URL|Publisher|ISSN|E-ISSN|Title\s*-|$))",
+                r"Title\s*-\s*(.+?)(?=\s+(?:Language|URL|Publisher|ISSN|E-ISSN|Title\s*-|$))",
                 record,
                 re.IGNORECASE | re.DOTALL,
             )
@@ -268,7 +268,7 @@ class UgcCareClonedSource(UgcCareListSource):
             segment = record[start:end]
 
             publisher_match = re.search(
-                r"Publisher\s*:?\s*(.+?)(?=\s+(?:ISSN|E-ISSN|$))",
+                r"Publisher\s*:?\s*(.+?)(?=\s+(?:Language|ISSN|E-ISSN|$))",
                 segment,
                 re.IGNORECASE | re.DOTALL,
             )

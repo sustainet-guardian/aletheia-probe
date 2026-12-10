@@ -148,6 +148,29 @@ def test_parse_cloned_list_records(mocked_config):
     assert entries[1]["journal_name"] == "Another Cloned"
 
 
+def test_parse_cloned_records_with_language_note(mocked_config):
+    """The language note after the title is not part of the journal name (#1299)."""
+    source = UgcCareClonedSource()
+    html = """
+    <tr><td><p>1</p></td>
+      <td>Title - <i>Journal of Computer Science</i><br /> <br />
+        Language : English<br />Publisher : Science Publications<br />
+        ISSN : 1549-3636<br />URL : NA</td>
+      <td>Title - <i>Journal of Computer Science</i><br /> <br />
+        Language : English<br />Publisher : Fake House<br />
+        ISSN : 1549-3636<br />URL : http://clone.example</td>
+    </tr>
+    """
+
+    entries = source._parse_entries(html)
+
+    assert len(entries) == 1
+    assert entries[0]["journal_name"] == "Journal of Computer Science"
+    assert "language" not in entries[0]["normalized_name"].lower()
+    assert entries[0]["publisher"] == "Fake House"
+    assert entries[0]["issn"] == "1549-3636"
+
+
 def test_parse_cloned_group2_list_records(mocked_config):
     """Test Group II cloned parser uses Group II status metadata."""
     source = UgcCareClonedGroup2Source()
