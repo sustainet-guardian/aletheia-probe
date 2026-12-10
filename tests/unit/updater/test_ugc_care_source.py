@@ -39,7 +39,7 @@ def test_cloned_source_basics(mocked_config):
     """Test basic source metadata for UGC cloned list."""
     source = UgcCareClonedSource()
     assert source.get_name() == "ugc_care_cloned"
-    assert source.get_list_type() == AssessmentType.PREDATORY
+    assert source.get_list_type() == AssessmentType.HIJACKED
 
 
 def test_delisted_source_basics(mocked_config):
@@ -53,7 +53,7 @@ def test_cloned_group2_source_basics(mocked_config):
     """Test basic source metadata for UGC cloned Group II list."""
     source = UgcCareClonedGroup2Source()
     assert source.get_name() == "ugc_care_cloned_group2"
-    assert source.get_list_type() == AssessmentType.PREDATORY
+    assert source.get_list_type() == AssessmentType.HIJACKED
 
 
 def test_included_group1_source_basics(mocked_config):

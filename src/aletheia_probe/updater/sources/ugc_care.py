@@ -151,7 +151,7 @@ class UgcCareClonedSource(UgcCareListSource):
         super().__init__(
             source_name="ugc_care_cloned",
             source_url=config.data_source_urls.ugc_care_cloned_url,
-            list_type=AssessmentType.PREDATORY,
+            list_type=AssessmentType.HIJACKED,
         )
 
     def _parse_entries(self, html_content: str) -> list[dict[str, Any]]:
@@ -300,7 +300,7 @@ class UgcCareClonedGroup2Source(UgcCareClonedSource):
             self,
             source_name="ugc_care_cloned_group2",
             source_url=config.data_source_urls.ugc_care_cloned_group2_url,
-            list_type=AssessmentType.PREDATORY,
+            list_type=AssessmentType.HIJACKED,
         )
 
     def _parse_entries(self, html_content: str) -> list[dict[str, Any]]:

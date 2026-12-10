@@ -220,8 +220,8 @@ backends:
 - `cache_ttl_hours`: How long cached UGC-CARE list data remains valid before requiring re-sync. Default is 720 hours (30 days), appropriate for discontinued/frozen sources.
 
 **Backend Descriptions**:
-- `ugc_care_cloned`: UGC-CARE Group I cloned journals list
-- `ugc_care_cloned_group2`: UGC-CARE Group II cloned journals list
+- `ugc_care_cloned`: UGC-CARE Group I cloned journals list (list type `hijacked`: a cloned entry carries the title and ISSN of the original journal, so a match does not tell the clone from the original)
+- `ugc_care_cloned_group2`: UGC-CARE Group II cloned journals list (list type `hijacked`, as above)
 - `ugc_care_delisted_group2`: UGC-CARE Group II delisted journals list
 - `ugc_care_included_from_clone_group1`: UGC-CARE Group I included journals from clone correction page (left side)
 - `ugc_care_included_from_clone_group2`: UGC-CARE Group II included journals from clone correction page (left side)

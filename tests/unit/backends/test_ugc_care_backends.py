@@ -20,7 +20,7 @@ def test_ugc_care_cloned_backend_configuration():
     backend = UgcCareClonedBackend()
     assert backend.get_name() == "ugc_care_cloned"
     assert backend.source_name == "ugc_care_cloned"
-    assert backend.list_type == AssessmentType.PREDATORY
+    assert backend.list_type == AssessmentType.HIJACKED
     assert backend.get_evidence_type() == EvidenceType.PREDATORY_LIST
     assert backend.cache_ttl_hours == 24 * 30
 
@@ -40,7 +40,7 @@ def test_ugc_care_cloned_group2_backend_configuration():
     backend = UgcCareClonedGroup2Backend()
     assert backend.get_name() == "ugc_care_cloned_group2"
     assert backend.source_name == "ugc_care_cloned_group2"
-    assert backend.list_type == AssessmentType.PREDATORY
+    assert backend.list_type == AssessmentType.HIJACKED
     assert backend.get_evidence_type() == EvidenceType.PREDATORY_LIST
     assert backend.cache_ttl_hours == 24 * 30
 

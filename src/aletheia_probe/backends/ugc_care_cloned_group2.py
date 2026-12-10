@@ -12,7 +12,7 @@ class UgcCareClonedGroup2Backend(ConfiguredCachedBackend):
     def __init__(self) -> None:
         super().__init__(
             backend_name="ugc_care_cloned_group2",
-            list_type=AssessmentType.PREDATORY,
+            list_type=AssessmentType.HIJACKED,
             evidence_type=EvidenceType.PREDATORY_LIST,
             cache_ttl_hours=24 * 30,
             data_source_factory=lambda: UgcCareClonedGroup2Source(),
