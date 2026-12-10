@@ -25,7 +25,7 @@ The output is sorted: submissions and texmeta by `arxiv_id`, entries by
 `(arxiv_id, source_file, key)`, citations by `(arxiv_id, key)`. `merge` relies
 on this and gives the same files as one `extract` run over all inputs.
 
-Every line carries `extractor_version` (currently `schema5-0.8.2`). It changes
+Every line carries `extractor_version` (currently `schema5-0.8.3`). It changes
 only when the output changes.
 
 ## Slim files
