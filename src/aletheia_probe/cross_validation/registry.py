@@ -168,7 +168,10 @@ class CrossValidationRegistry:
         for backend1, backend2 in self._factories.keys():
             pair = tuple(sorted([backend1, backend2]))
             unique_pairs.add(pair)  # type: ignore[arg-type]
-        return list(unique_pairs)
+        # Sorted: the order of a set of strings changes from process to
+        # process, and the pairs give the order of the cross-validations and
+        # their reasoning in the records (#1272).
+        return sorted(unique_pairs)
 
 
 # Global cross-validation registry

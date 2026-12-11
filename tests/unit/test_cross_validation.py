@@ -121,6 +121,12 @@ class TestCrossValidationRegistry:
             "crossref_analyzer",
         ) in pairs
 
+    def test_registered_pairs_are_sorted(self):
+        """The pairs give the order of cross-validations in the records (#1272)."""
+        pairs = CrossValidationRegistry().get_registered_pairs()
+
+        assert pairs == sorted(pairs)
+
     def test_validate_pair_success(self):
         """Test validating a pair of results."""
         registry = CrossValidationRegistry()

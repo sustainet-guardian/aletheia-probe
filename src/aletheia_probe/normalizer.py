@@ -420,8 +420,12 @@ class InputNormalizer:
             aliases.append(abbreviated)
 
         # Remove duplicates and empty strings
-        aliases = [alias.strip() for alias in aliases if alias.strip()]
-        aliases = list(set(aliases))
+        # In order of generation: the aliases are part of the query identity
+        # (cache keys) and of the records; the order of a set changes from
+        # process to process (#1272).
+        aliases = list(
+            dict.fromkeys(alias.strip() for alias in aliases if alias.strip())
+        )
 
         return aliases
 
