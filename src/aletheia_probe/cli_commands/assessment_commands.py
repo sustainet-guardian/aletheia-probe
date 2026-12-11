@@ -11,6 +11,15 @@ from ..paths import state_dir
 from .context import CoreCommandContext
 
 
+def default_json_state_file(mode: str) -> str:
+    """Default checkpoint file of ``json --mode MODE``.
+
+    One per mode: with a shared file, ``assess`` after a finished ``collect``
+    found the collect state and stopped with a mode mismatch (#1238).
+    """
+    return str(state_dir() / f"json-eval-{mode}-state.json")
+
+
 def register_assessment_commands(
     main: click.Group, context: CoreCommandContext
 ) -> None:
@@ -139,9 +148,10 @@ def register_assessment_commands(
     @click.option(
         "--state-file",
         type=click.Path(dir_okay=False),
-        default=lambda: str(state_dir() / "json-eval-state.json"),
-        show_default="<state dir>/json-eval-state.json",
-        help="Checkpoint state file for resume support",
+        default=None,
+        show_default="<state dir>/json-eval-<mode>-state.json",
+        help="Checkpoint state file for resume support; each mode has its own "
+        "by default",
     )
     @click.option(
         "--resume/--no-resume",
@@ -206,7 +216,7 @@ def register_assessment_commands(
         input_dir: str,
         mode: str,
         output_dir: str | None,
-        state_file: str,
+        state_file: str | None,
         resume: bool,
         retry_forever: bool,
         max_concurrency: int,
@@ -227,7 +237,7 @@ def register_assessment_commands(
                 input_path=input_dir,
                 mode=mode,
                 output_dir=output_dir,
-                state_file=state_file,
+                state_file=state_file or default_json_state_file(mode),
                 resume=resume,
                 retry_forever=retry_forever,
                 max_concurrency=max_concurrency,
