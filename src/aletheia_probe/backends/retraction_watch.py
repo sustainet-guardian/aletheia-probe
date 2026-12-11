@@ -8,6 +8,7 @@ import aiohttp
 
 from ..backend_exceptions import RateLimitError
 from ..cache import RetractionCache
+from ..cache.io_thread import run_cache_call
 from ..confidence_utils import MatchQuality, calculate_base_confidence
 from ..constants import CONFIDENCE_THRESHOLD_LOW
 from ..enums import AssessmentType, EvidenceType, RiskLevel
@@ -238,8 +239,11 @@ class RetractionWatchBackend(
             raise ValueError(f"Invalid journal_id: {journal_id}")
 
         # Fetch retraction statistics from dedicated table
-        retraction_cache = RetractionCache()
-        stats = retraction_cache.get_retraction_statistics(journal_id)
+        # Creating the cache instance opens the database, so both run in the
+        # cache thread.
+        stats = await run_cache_call(
+            lambda: RetractionCache().get_retraction_statistics(journal_id)
+        )
 
         if stats:
             total_retractions = stats.get("total_retractions", 0)
@@ -420,7 +424,8 @@ class RetractionWatchBackend(
             Journal record if found, None if no match
         """
         detail_logger.debug(f"RetractionWatch: Searching by ISSN {issn}")
-        results = self.journal_cache.search_journals(
+        results = await run_cache_call(
+            self.journal_cache.search_journals,
             issn=issn,
             source_name=self.source_name,
         )
@@ -442,7 +447,7 @@ class RetractionWatchBackend(
         """
         detail_logger.debug(f"RetractionWatch: Searching by name '{name}'")
         # RetractionWatch only supports exact matches
-        results = self._search_exact_match(name)
+        results = await run_cache_call(self._search_exact_match, name)
         return select_first_match(
             self.get_name(), self.source_name, f"name '{name}'", results
         )
@@ -483,8 +488,8 @@ class RetractionWatchBackend(
             Dictionary with publication statistics, or None if not found
         """
         # Check cache first
-        cached = self.openalex_cache.get_openalex_data(
-            issn=issn, journal_name=journal_name
+        cached = await run_cache_call(
+            self.openalex_cache.get_openalex_data, issn=issn, journal_name=journal_name
         )
         if cached is not None:
             detail_logger.debug(f"OpenAlex cache hit for {journal_name}")
@@ -497,7 +502,8 @@ class RetractionWatchBackend(
 
             if openalex_data:
                 # Cache successful result for 30 days
-                self.openalex_cache.set_openalex_data(
+                await run_cache_call(
+                    self.openalex_cache.set_openalex_data,
                     issn=issn,
                     journal_name=journal_name,
                     openalex_data=openalex_data,

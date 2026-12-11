@@ -20,6 +20,7 @@ from ..backend_exceptions import (
     RateLimitError,
 )
 from ..cache import AssessmentCache, JournalCache, OpenAlexCache
+from ..cache.io_thread import run_cache_call
 from ..confidence_utils import MatchQuality, calculate_base_confidence
 from ..constants import CONFIDENCE_THRESHOLD_LOW
 from ..enums import AssessmentType, EvidenceType
@@ -325,7 +326,8 @@ class CachedBackend(Backend, FallbackStrategyMixin):
         Returns:
             First matching journal data dict, or None if no match
         """
-        results = self.journal_cache.search_journals(
+        results = await run_cache_call(
+            self.journal_cache.search_journals,
             issn=issn,
             source_name=self.source_name,
             assessment=self.list_type,
@@ -347,8 +349,11 @@ class CachedBackend(Backend, FallbackStrategyMixin):
         Returns:
             Closest matching journal data dict, or None if no match
         """
-        results = self.journal_cache.search_journals_by_venue_key(
-            key=key, source_name=self.source_name, assessment=self.list_type
+        results = await run_cache_call(
+            self.journal_cache.search_journals_by_venue_key,
+            key=key,
+            source_name=self.source_name,
+            assessment=self.list_type,
         )
         if not results:
             return None
@@ -376,7 +381,7 @@ class CachedBackend(Backend, FallbackStrategyMixin):
         # CachedBackend always uses exact matching since data is local
         # The exact parameter is ignored since fuzzy matching would require
         # more complex SQL queries not currently supported by journal_cache
-        results = self._search_exact_match(name)
+        results = await run_cache_call(self._search_exact_match, name)
         return self._match_with_candidates(f"name '{name}'", results)
 
     def _match_with_candidates(
@@ -588,7 +593,9 @@ class ApiBackendWithCache(Backend):
         cache_key = self._generate_cache_key(query_input)
 
         # Try cache first
-        cached_result = self.assessment_cache.get_cached_assessment(cache_key)
+        cached_result = await run_cache_call(
+            self.assessment_cache.get_cached_assessment, cache_key
+        )
         if cached_result:
             # Update the cached result to indicate it came from cache
             cache_lookup_time = time.time() - start_time
@@ -614,7 +621,8 @@ class ApiBackendWithCache(Backend):
                 metadata=None,
                 processing_time=result.response_time,
             )
-            self.assessment_cache.cache_assessment_result(
+            await run_cache_call(
+                self.assessment_cache.cache_assessment_result,
                 cache_key,
                 query_input.raw_input,
                 assessment_result,

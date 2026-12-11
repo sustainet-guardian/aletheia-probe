@@ -10,6 +10,7 @@ cache components in the system. It handles shared functionality including:
 """
 
 import sqlite3
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -83,19 +84,24 @@ class CacheBase:
                 raise RuntimeError(error_msg) from e
 
         self.db_path = db_path
-        self._conn: sqlite3.Connection | None = None
+        # One persistent connection per thread: a sqlite3 connection may only
+        # be used in the thread that opened it, and the backends call the
+        # cache from the cache thread (see io_thread.py).
+        self._local = threading.local()
 
     def _open_conn(self) -> sqlite3.Connection:
-        """Open and configure the persistent connection (called once per instance)."""
+        """Open and configure a persistent connection (once per instance and thread)."""
         conn = sqlite3.connect(str(self.db_path), timeout=30.0)
         configure_sqlite_connection(conn)
         return conn
 
     def _get_or_open_conn(self) -> sqlite3.Connection:
-        """Return the persistent connection, creating it on first use."""
-        if self._conn is None:
-            self._conn = self._open_conn()
-        return self._conn
+        """Return this thread's persistent connection, creating it on first use."""
+        conn: sqlite3.Connection | None = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = self._open_conn()
+            self._local.conn = conn
+        return conn
 
     @contextmanager
     def get_connection(
@@ -103,7 +109,7 @@ class CacheBase:
     ) -> Iterator[sqlite3.Connection]:
         """Get the persistent SQLite connection to this cache's database.
 
-        Reuses a single long-lived connection per instance. Commits on success
+        Reuses one long-lived connection per instance and thread. Commits on success
         and rolls back on exception, but does not close the connection.
 
         Args:
