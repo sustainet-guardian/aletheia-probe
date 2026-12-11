@@ -3,6 +3,7 @@
 
 import asyncio
 import copy
+import time
 from collections.abc import Generator
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -188,6 +189,34 @@ class TestCachedBackend:
             assert result.assessment is None
             assert result.confidence == 0.0
             assert result.cached is True  # Still searched cache, just no match found
+
+    @pytest.mark.asyncio
+    async def test_cache_search_does_not_block_the_event_loop(
+        self, mock_cached_backend: MockCachedBackend, sample_query_input: QueryInput
+    ) -> None:
+        """Other coroutines go on while a cache search waits (#1269)."""
+        ticks: list[int] = []
+
+        def slow_search(name: str) -> list[dict[str, str]]:
+            time.sleep(0.3)  # a search waiting for the database lock
+            return []
+
+        async def ticker() -> None:
+            for i in range(5):
+                ticks.append(i)
+                await asyncio.sleep(0.02)
+
+        with patch.object(
+            mock_cached_backend, "_search_exact_match", side_effect=slow_search
+        ):
+            query = asyncio.create_task(mock_cached_backend.query(sample_query_input))
+            await asyncio.sleep(0.05)  # the search has started
+            await ticker()
+            assert not query.done()
+            result = await query
+
+        assert ticks == [0, 1, 2, 3, 4]
+        assert result.status == BackendStatus.NOT_FOUND
 
     @pytest.mark.parametrize(
         ("issn", "eissn", "expected"),
