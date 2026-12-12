@@ -29,7 +29,9 @@ from aletheia_probe.dblp_works import (
     DblpWorksIndex,
     DblpWorksWriter,
     author_key,
+    first_author,
     normalize_title,
+    strip_latex,
 )
 from aletheia_probe.enums import AssessmentType
 from aletheia_probe.fallback_chain import FallbackStrategy, QueryFallbackChain
@@ -163,6 +165,9 @@ def index() -> DblpWorksIndex:
         "<title>Deep Learning of Things.</title><year>2024</year></inproceedings>",
         '<article key="journals/corr/abs-1"><author>Ann Poe</author>'
         "<title>Only on arXiv.</title><year>2023</year></article>",
+        '<inproceedings key="conf/icml/DollarRB07"><author>Piotr Doll&#225;r</author>'
+        "<title>Non-isometric manifold learning: analysis and an algorithm.</title>"
+        "<year>2007</year></inproceedings>",
     ):
         elem = _record(xml)
         writer.add(elem.tag, elem)
@@ -187,6 +192,35 @@ def test_similar_title_needs_author_and_year(index: DblpWorksIndex) -> None:
     ]
     assert index.find(title, "Jane Doe", "2022") == []
     assert index.find(title, None, "2024") == []
+
+
+@pytest.mark.parametrize(
+    "authors",
+    [
+        "Doll\\'{a}r, Piotr and Rabaud, Vincent",
+        "Doll{\\'a}r, Piotr and Rabaud, Vincent",
+        "Piotr Doll\\'ar and Vincent Rabaud",
+        "Dollár, Piotr",
+    ],
+)
+def test_first_author_with_a_latex_accent_confirms_the_title(
+    index: DblpWorksIndex, authors: str
+) -> None:
+    works = index.find(
+        "Non-isometric manifold learning: analysis and an algorithm", authors, "2007"
+    )
+
+    assert [work.key for work in works] == ["conf/icml/DollarRB07"]
+
+
+def test_latex_accents_become_letters() -> None:
+    assert strip_latex('K{\\"u}hne') == "Kühne"
+    assert strip_latex("Meil{\\u{a}}") == "Meilă"
+    assert strip_latex("Mart{\\'{i}}nez-Mu{\\~{n}}oz") == "Martínez-Muñoz"
+    assert strip_latex("S{\\o}rensen") == "Sørensen"
+    assert strip_latex("Erd\\H{o}s") == "Erdős"
+    assert strip_latex("{B}ayes \\emph{nets} $x$").split() == ["Bayes", "nets", "x"]
+    assert author_key(first_author("Bul{\\`o}, Samuel Rota and Porzi")) == "bulo"
 
 
 def test_corr_is_not_indexed(index: DblpWorksIndex) -> None:
