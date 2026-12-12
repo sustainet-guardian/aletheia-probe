@@ -13,9 +13,9 @@ from .postgresql import PG_NOW_TEXT, postgresql_enabled
 
 
 # Schema version constants
-SCHEMA_VERSION = 9  # Current schema version
+SCHEMA_VERSION = 10  # Current schema version
 MIN_COMPATIBLE_VERSION = 8  # Minimum version this code can work with
-_SCHEMA_DESCRIPTION = "Schema v9: doi_venues (venue of a cited work by its DOI)"
+_SCHEMA_DESCRIPTION = "Schema v10: dblp_works (publications of the DBLP dump)"
 
 
 class SchemaVersionError(Exception):
@@ -375,6 +375,18 @@ def _sqlite_schema_script() -> str:
         expires_at TIMESTAMP NOT NULL
     );
 
+    -- Publications of the DBLP dump (outside CoRR), to find a cited work by
+    -- title and first author (#1309). Written as a whole by the dblp source.
+    CREATE TABLE IF NOT EXISTS dblp_works (
+        key TEXT NOT NULL,
+        venue_key TEXT NOT NULL,
+        year INTEGER,
+        title_hash INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        author_key TEXT NOT NULL,
+        doi TEXT
+    );
+
     -- OpenAlex publication statistics cache
     -- Purpose: Structured caching for OpenAlex API responses with publication metrics
     -- Replaces generic key_value_cache usage for OpenAlex data
@@ -439,6 +451,8 @@ def _sqlite_schema_script() -> str:
     CREATE INDEX IF NOT EXISTS idx_article_retractions_doi ON article_retractions(doi);
     CREATE INDEX IF NOT EXISTS idx_article_retractions_expires ON article_retractions(expires_at);
     CREATE INDEX IF NOT EXISTS idx_doi_venues_expires ON doi_venues(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_dblp_works_title_hash ON dblp_works(title_hash);
+    CREATE INDEX IF NOT EXISTS idx_dblp_works_author_year ON dblp_works(author_key, year);
     CREATE INDEX IF NOT EXISTS idx_openalex_cache_issn ON openalex_cache(issn);
     CREATE INDEX IF NOT EXISTS idx_openalex_cache_journal_name ON openalex_cache(normalized_journal_name);
     CREATE INDEX IF NOT EXISTS idx_openalex_cache_expires ON openalex_cache(expires_at);

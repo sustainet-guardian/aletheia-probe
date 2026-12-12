@@ -3,8 +3,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -13,6 +14,7 @@ from defusedxml import ElementTree as DefusedET
 
 from aletheia_probe import cited_work as cited_work_module
 from aletheia_probe.batch_assessor import BibtexBatchAssessor
+from aletheia_probe.cache.dblp_works_cache import DblpWorksCache
 from aletheia_probe.cited_work import (
     CONTRADICTION,
     NAME_COLLISION,
@@ -151,9 +153,8 @@ def _record(xml: str) -> Any:
 
 
 @pytest.fixture
-def index(tmp_path: Path) -> DblpWorksIndex:
-    path = tmp_path / "works.sqlite"
-    writer = DblpWorksWriter(path)
+def index() -> DblpWorksIndex:
+    writer = DblpWorksWriter(DblpWorksCache())
     for xml in (
         '<inproceedings key="conf/icml/Doe24"><author>Jane Doe 0001</author>'
         "<title>Deep Learning of Things.</title><year>2024</year>"
@@ -166,7 +167,7 @@ def index(tmp_path: Path) -> DblpWorksIndex:
         elem = _record(xml)
         writer.add(elem.tag, elem)
     writer.finish()
-    return DblpWorksIndex(path)
+    return DblpWorksIndex()
 
 
 def test_exact_title_is_confirmed_by_the_first_author(index: DblpWorksIndex) -> None:
@@ -213,10 +214,39 @@ async def test_resolver_adds_the_publishers_of_the_dois(
     client.get_works_by_dois.assert_awaited_once_with(["10.5555/x"])
 
 
-async def test_resolver_without_index_finds_nothing(tmp_path: Path) -> None:
-    resolver = CitedWorkResolver(DblpWorksIndex(tmp_path / "missing.sqlite"))
+async def test_resolver_without_publications_finds_nothing() -> None:
+    resolver = CitedWorkResolver(DblpWorksIndex())
 
     assert await resolver.resolve("Deep Learning of Things", None, None) is None
+
+
+def test_concurrent_lookups(index: DblpWorksIndex) -> None:
+    """Lookups from several threads at once (#1311)."""
+    expected = [DblpWork("conf/icml/Doe24", "conf/icml", 2024, "10.5555/x")]
+    with ThreadPoolExecutor(8) as pool:
+        results = list(
+            pool.map(
+                lambda _: index.find("Deep Learning of Things", "Jane Doe", "2024"),
+                range(400),
+            )
+        )
+    assert all(result == expected for result in results)
+
+
+async def test_concurrent_resolves(index: DblpWorksIndex) -> None:
+    """Many entries of one process resolve at once (#1311)."""
+    resolver = CitedWorkResolver(index)
+    with patch.object(resolver, "_publishers_of", AsyncMock(return_value=[])):
+        results = await asyncio.gather(
+            *(
+                resolver.resolve("Deep Learning of Things", "Jane Doe", "2024")
+                for _ in range(200)
+            )
+        )
+    assert all(
+        result is not None and result.dblp_keys == ["conf/icml/Doe24"]
+        for result in results
+    )
 
 
 def _assessment(results: list[BackendResult]) -> AssessmentResult:

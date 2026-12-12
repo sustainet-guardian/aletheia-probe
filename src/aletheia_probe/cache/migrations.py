@@ -80,9 +80,43 @@ def migrate_legacy_to_v2(db_path: Path) -> None:
     migrate_v1_to_v2(db_path)
 
 
+def migrate_v9_to_v10(db_path: Path) -> None:
+    """Migrate database from version 9 to version 10.
+
+    Changes:
+    - Add the dblp_works table and its indexes (publications of the DBLP
+      dump, #1309); it stays empty until dblp_venues is synced again
+
+    Args:
+        db_path: Path to the SQLite database file
+    """
+    status_logger.info("Migrating from version 9 to version 10...")
+    with get_configured_connection(db_path) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS dblp_works (
+                key TEXT NOT NULL,
+                venue_key TEXT NOT NULL,
+                year INTEGER,
+                title_hash INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                author_key TEXT NOT NULL,
+                doi TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_dblp_works_title_hash
+                ON dblp_works(title_hash);
+            CREATE INDEX IF NOT EXISTS idx_dblp_works_author_year
+                ON dblp_works(author_key, year);
+            """
+        )
+        conn.commit()
+    status_logger.info("  Migration to version 10 completed successfully")
+
+
 # Migration registry: version -> migration function
 MIGRATIONS: dict[int, Callable[[Path], None]] = {
     2: migrate_v1_to_v2,
+    10: migrate_v9_to_v10,
 }
 
 

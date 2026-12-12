@@ -19,11 +19,11 @@ venue itself.
 
 from __future__ import annotations
 
-import asyncio
 import re
 from urllib.parse import urlparse
 
 from .backends.crossref_analyzer import create_crossref_client
+from .cache.io_thread import run_cache_call
 from .dblp_works import DblpWorksIndex
 from .doi_venues import BATCH_SIZE, CROSSREF_BASE_URL, _backend_email
 from .enums import EvidenceType
@@ -173,28 +173,27 @@ class CitedWorkResolver:
 
     def __init__(self, index: DblpWorksIndex | None = None) -> None:
         self.index = index or DblpWorksIndex()
-        self._warned = False
+        self._available: bool | None = None
         self._publishers: dict[str, list[str]] = {}
 
-    def available(self) -> bool:
-        """Whether the index exists (warned once if not)."""
-        if self.index.exists():
-            return True
-        if not self._warned:
-            self._warned = True
-            status_logger.warning(
-                f"Cited works are not checked: no dblp works index at "
-                f"{self.index.path} (run 'sync' for dblp_venues)"
-            )
-        return False
+    async def available(self) -> bool:
+        """Whether the cache holds the DBLP publications (warned once if not)."""
+        if self._available is None:
+            self._available = await run_cache_call(self.index.exists)
+            if not self._available:
+                status_logger.warning(
+                    "Cited works are not checked: the cache holds no DBLP "
+                    "publications (run 'aletheia-probe sync dblp_venues')"
+                )
+        return self._available
 
     async def resolve(
         self, title: str | None, authors: str | None, year: str | None
     ) -> CitedWork | None:
         """The cited work in dblp, None if dblp does not hold it."""
-        if not self.available():
+        if not await self.available():
             return None
-        works = await asyncio.to_thread(self.index.find, title, authors, year)
+        works = await run_cache_call(self.index.find, title, authors, year)
         if not works:
             return None
         dois = sorted({work.doi for work in works if work.doi})

@@ -6,8 +6,8 @@ venue. Whether a citation means the listed venue is decided by the cited
 work itself: if dblp holds it (outside CoRR, the arXiv mirror), it was
 published in a venue that dblp indexes.
 
-The index is a SQLite file next to the dump. It is written while the dblp
-source parses the dump and is replaced as a whole. A work is found by its
+The publications are the cache table ``dblp_works``, on the configured cache
+backend; the dblp source writes it while it parses the dump. A work is found by its
 normalized title, confirmed by the surname of its first author when both are
 known; without an exact title, by first author, year (±1) and a similar
 title.
@@ -22,18 +22,14 @@ from __future__ import annotations
 import difflib
 import hashlib
 import html
-import os
 import re
-import sqlite3
 import unicodedata
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
-from .paths import download_dir
+from .cache.dblp_works_cache import DblpWorksCache
 
 
-WORKS_INDEX_FILE = "works.sqlite"
 # Record types of the dump that are publications
 WORK_TAGS = frozenset(
     {
@@ -109,11 +105,6 @@ def first_author(authors: str | None) -> str | None:
     return strip_latex(authors.split(" and ")[0])
 
 
-def default_index_path() -> Path:
-    """Path of the index next to the dblp dump."""
-    return download_dir() / "dblp" / WORKS_INDEX_FILE
-
-
 @dataclass(frozen=True)
 class DblpWork:
     """A publication of the dump that matches a cited work."""
@@ -159,21 +150,19 @@ def work_row(tag: str, elem: Any) -> tuple[Any, ...] | None:
 
 
 class DblpWorksWriter:
-    """Writes a new index to a temporary file and replaces the old one at the end."""
+    """Replaces the publications in the cache while the dump is read.
 
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self.tmp_path = path.with_name(path.name + ".part")
-        self.tmp_path.unlink(missing_ok=True)
+    Rows are written in batches, each in its own short transaction, so that
+    other sources can write to the cache meanwhile. If the dump cannot be read
+    to the end, the table is emptied (``abort``): it holds either all
+    publications of a dump or none.
+    """
+
+    def __init__(self, cache: DblpWorksCache) -> None:
+        self.cache = cache
         self.count = 0
         self._rows: list[tuple[Any, ...]] = []
-        self._conn = sqlite3.connect(self.tmp_path)
-        self._conn.execute("PRAGMA journal_mode=OFF")
-        self._conn.execute("PRAGMA synchronous=OFF")
-        self._conn.execute(
-            "CREATE TABLE dblp_work (key TEXT, venue_key TEXT, year INTEGER, "
-            "title_hash INTEGER, title TEXT, author_key TEXT, doi TEXT)"
-        )
+        cache.clear()
 
     def add(self, tag: str, elem: Any) -> None:
         """Add one record of the dump, if it is an indexed publication."""
@@ -185,50 +174,30 @@ class DblpWorksWriter:
             self._flush()
 
     def _flush(self) -> None:
-        self._conn.executemany(
-            "INSERT INTO dblp_work VALUES (?, ?, ?, ?, ?, ?, ?)", self._rows
-        )
-        self.count += len(self._rows)
-        self._rows.clear()
+        if self._rows:
+            self.cache.insert(self._rows)
+            self.count += len(self._rows)
+            self._rows.clear()
 
     def finish(self) -> None:
-        """Index the table and put the file in place."""
+        """Write the remaining rows."""
         self._flush()
-        self._conn.execute("CREATE INDEX i_title ON dblp_work (title_hash)")
-        self._conn.execute("CREATE INDEX i_author ON dblp_work (author_key, year)")
-        self._conn.commit()
-        self._conn.close()
-        os.replace(self.tmp_path, self.path)
 
     def abort(self) -> None:
-        """Drop the unfinished file; the old index stays."""
-        self._conn.close()
-        self.tmp_path.unlink(missing_ok=True)
+        """Remove what was written."""
+        self._rows.clear()
+        self.cache.clear()
 
 
 class DblpWorksIndex:
-    """Looks up cited works in the index."""
+    """Looks up cited works in the cache table of DBLP publications."""
 
-    def __init__(self, path: Path | None = None) -> None:
-        self.path = path or default_index_path()
-        self._conn: sqlite3.Connection | None = None
+    def __init__(self, cache: DblpWorksCache | None = None) -> None:
+        self.cache = cache or DblpWorksCache()
 
     def exists(self) -> bool:
-        """Whether the index file is there."""
-        return self.path.is_file()
-
-    def _connection(self) -> sqlite3.Connection:
-        if self._conn is None:
-            self._conn = sqlite3.connect(
-                f"file:{self.path}?mode=ro", uri=True, check_same_thread=False
-            )
-        return self._conn
-
-    def close(self) -> None:
-        """Close the connection, if open."""
-        if self._conn is not None:
-            self._conn.close()
-            self._conn = None
+        """Whether the table holds publications (dblp_venues was synced)."""
+        return self.cache.has_works()
 
     def find(
         self, title: str | None, authors: str | None, year: str | int | None
@@ -244,28 +213,21 @@ class DblpWorksIndex:
         if not title_norm:
             return []
         author = author_key(first_author(authors))
-        conn = self._connection()
-        rows = conn.execute(
-            "SELECT key, venue_key, year, doi, author_key FROM dblp_work "
-            "WHERE title_hash = ? AND title = ?",
-            (title_hash(title_norm), title_norm),
-        ).fetchall()
         works = [
             DblpWork(key, venue, work_year, doi)
-            for key, venue, work_year, doi, work_author in rows
+            for key, venue, work_year, doi, work_author in self.cache.by_title(
+                title_hash(title_norm), title_norm
+            )
             if not author or not work_author or author == work_author
         ]
         year_value = _year(year)
         if works or not author or year_value is None:
             return works
-        candidates = conn.execute(
-            "SELECT key, venue_key, year, doi, title FROM dblp_work "
-            "WHERE author_key = ? AND year BETWEEN ? AND ?",
-            (author, year_value - YEAR_TOLERANCE, year_value + YEAR_TOLERANCE),
-        ).fetchall()
         return [
             DblpWork(key, venue, work_year, doi)
-            for key, venue, work_year, doi, work_title in candidates
+            for key, venue, work_year, doi, work_title in self.cache.by_author(
+                author, year_value - YEAR_TOLERANCE, year_value + YEAR_TOLERANCE
+            )
             if difflib.SequenceMatcher(None, title_norm, work_title).ratio()
             >= SIMILAR_TITLE_RATIO
         ]

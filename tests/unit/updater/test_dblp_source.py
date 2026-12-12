@@ -12,6 +12,7 @@ from urllib.error import URLError
 import pytest
 from defusedxml import ElementTree as DefusedET
 
+from aletheia_probe.cache.dblp_works_cache import DblpWorksCache
 from aletheia_probe.dblp_works import DblpWork, DblpWorksIndex
 from aletheia_probe.enums import AssessmentType
 from aletheia_probe.updater.sources.dblp import DblpVenueSource
@@ -77,7 +78,7 @@ def test_should_update_when_dump_missing(source: DblpVenueSource):
 def test_should_update_recent_update(source: DblpVenueSource):
     """Test update skipped when source is fresh."""
     _write_gz(source.dump_path, "<dblp/>")
-    source.works_index_path.touch()
+    DblpWorksCache().insert([("conf/x/A1", "conf/x", 2024, 1, "a", "doe", None)])
     with patch("aletheia_probe.updater.sources.dblp.DataSourceManager") as manager_cls:
         manager = Mock()
         manager.get_source_last_updated.return_value = datetime.now() - timedelta(
@@ -88,7 +89,7 @@ def test_should_update_recent_update(source: DblpVenueSource):
 
 
 def test_should_update_without_works_index(source: DblpVenueSource):
-    """A fresh source is parsed again when the index of cited works is missing."""
+    """A fresh source is parsed again when the cache holds no publications."""
     _write_gz(source.dump_path, "<dblp/>")
     with patch("aletheia_probe.updater.sources.dblp.DataSourceManager") as manager_cls:
         manager = Mock()
@@ -121,11 +122,23 @@ def test_parse_dump_file_writes_works_index(source: DblpVenueSource):
     _write_gz(source.dump_path, xml_content)
     source._parse_dump_file()
 
-    index = DblpWorksIndex(source.works_index_path)
-    works = index.find('Learning {\\"u}ber Things', "Doe, Jane and Roe, R.", "2024")
-    index.close()
+    works = DblpWorksIndex().find(
+        'Learning {\\"u}ber Things', "Doe, Jane and Roe, R.", "2024"
+    )
     assert works == [DblpWork("conf/icml/Doe24", "conf/icml", 2024, "10.1000/abc")]
-    assert not source.works_index_path.with_name("works.sqlite.part").exists()
+
+
+def test_unreadable_dump_leaves_no_publications(source: DblpVenueSource):
+    """A dump that cannot be read to the end leaves the table empty."""
+    DblpWorksCache().insert([("conf/x/A1", "conf/x", 2024, 1, "a", "doe", None)])
+    _write_gz(
+        source.dump_path,
+        '<dblp><inproceedings key="conf/icml/Doe24"><title>T</title>'
+        "</inproceedings><broken",
+    )
+    with pytest.raises(DefusedET.ParseError):
+        source._parse_dump_file()
+    assert not DblpWorksCache().has_works()
 
 
 def test_parse_dump_file_extracts_conference_entries(source: DblpVenueSource):
