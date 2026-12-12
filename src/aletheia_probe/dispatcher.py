@@ -37,6 +37,7 @@ from .normalizer import input_normalizer
 from .openalex import create_openalex_client
 from .quality_assessment import QualityAssessmentProcessor
 from .validation import validate_issn
+from .venue_type_check import mark_venue_type, venue_type_reasons
 
 
 @dataclass
@@ -991,8 +992,18 @@ class QueryDispatcher:
                 )
                 backend_results.append(error_result)
 
+        listed_types = {
+            backend.get_name(): backend.listed_venue_type for backend in backends
+        }
         return [
-            mark_cited_work(mark_name_issn_match(r, query_input), query_input)
+            mark_cited_work(
+                mark_venue_type(
+                    mark_name_issn_match(r, query_input),
+                    query_input,
+                    listed_types.get(r.backend_name),
+                ),
+                query_input,
+            )
             for r in backend_results
         ]
 
@@ -1071,7 +1082,9 @@ class QueryDispatcher:
         return result.model_copy(
             update={
                 "issn_origins": issn_origins(query_input),
-                "reasoning": cited_work_reasons(backend_results) + result.reasoning,
+                "reasoning": venue_type_reasons(backend_results)
+                + cited_work_reasons(backend_results)
+                + result.reasoning,
             }
         )
 

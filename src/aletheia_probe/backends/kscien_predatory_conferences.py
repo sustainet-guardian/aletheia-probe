@@ -2,6 +2,7 @@
 """Kscien Predatory Conferences backend for conference assessment."""
 
 from ..enums import AssessmentType, EvidenceType
+from ..models import VenueType
 from ..updater.sources.kscien_generic import KscienGenericSource
 from ..updater.sources.kscien_helpers import PublicationType
 from .base import ConfiguredCachedBackend, get_backend_registry
@@ -9,6 +10,8 @@ from .base import ConfiguredCachedBackend, get_backend_registry
 
 class KscienPredatoryConferencesBackend(ConfiguredCachedBackend):
     """Backend that checks against Kscien predatory conference lists."""
+
+    listed_venue_type = VenueType.CONFERENCE
 
     def __init__(self) -> None:
         """Initialize the Kscien Predatory Conferences backend.

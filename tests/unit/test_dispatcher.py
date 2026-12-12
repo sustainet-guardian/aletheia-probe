@@ -10,7 +10,7 @@ import pytest
 from aletheia_probe.cache import IdentifierClaims
 from aletheia_probe.dispatcher import QueryDispatcher
 from aletheia_probe.enums import AssessmentType, EvidenceType, IssnOrigin
-from aletheia_probe.fallback_chain import QueryFallbackChain
+from aletheia_probe.fallback_chain import FallbackStrategy, QueryFallbackChain
 from aletheia_probe.models import (
     AssessmentResult,
     BackendResult,
@@ -396,6 +396,49 @@ class TestQueryDispatcher:
 
             assert len(results) == 1
             assert results[0].status == BackendStatus.TIMEOUT
+
+    @pytest.mark.asyncio
+    async def test_query_backends_discards_a_conference_hit_on_a_journal(
+        self, dispatcher
+    ):
+        """A conference list's name hit on a cited journal is discarded (#1314)."""
+        chain = QueryFallbackChain([])
+        chain.log_attempt(FallbackStrategy.NORMALIZED_NAME, True)
+        backend = Mock()
+        backend.get_name.return_value = "kscien_predatory_conferences"
+        backend.get_evidence_type.return_value = EvidenceType.PREDATORY_LIST
+        backend.listed_venue_type = VenueType.CONFERENCE
+        backend.query_with_timeout = AsyncMock(
+            return_value=BackendResult(
+                fallback_chain=chain,
+                backend_name="kscien_predatory_conferences",
+                status=BackendStatus.FOUND,
+                confidence=0.9,
+                assessment=AssessmentType.PREDATORY,
+                data={},
+                sources=[],
+                response_time=0.0,
+                evidence_type=EvidenceType.PREDATORY_LIST.value,
+            )
+        )
+        query = QueryInput(raw_input="Radiology", venue_type=VenueType.JOURNAL)
+
+        with patch.object(
+            dispatcher.config_manager,
+            "get_backend_config",
+            return_value=Mock(timeout=5),
+        ):
+            results = await dispatcher._query_backends([backend], query)
+
+        assert results[0].status == BackendStatus.NOT_FOUND
+        assert results[0].data["venue_type_mismatch"] == {
+            "listed": "conference",
+            "cited": "journal",
+        }
+        assessment = dispatcher._calculate_assessment(query, results, 0.0)
+        assert assessment.reasoning[0].startswith(
+            "kscien_predatory_conferences: name match discarded, the list holds"
+        )
 
     def test_calculate_assessment_predatory_classification(
         self, dispatcher, sample_query_input
