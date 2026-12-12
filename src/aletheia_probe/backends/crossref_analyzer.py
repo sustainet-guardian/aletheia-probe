@@ -138,15 +138,15 @@ class _CrossrefHttpClient:
             dois: Normalized DOIs without "," (the filter separator)
 
         Returns:
-            The works Crossref knows, each with ``DOI``, ``ISSN`` and
-            ``container-title``
+            The works Crossref knows, each with ``DOI``, ``ISSN``,
+            ``container-title`` and ``publisher``
         """
         if not dois:
             return []
         url = f"{self._base_url}/works"
         params = {
             "filter": ",".join(f"doi:{doi}" for doi in dois),
-            "select": "DOI,ISSN,container-title",
+            "select": "DOI,ISSN,container-title,publisher",
             "rows": str(len(dois)),
         }
         async with aiohttp.ClientSession(

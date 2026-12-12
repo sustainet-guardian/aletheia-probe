@@ -12,6 +12,7 @@ from urllib.error import URLError
 import pytest
 from defusedxml import ElementTree as DefusedET
 
+from aletheia_probe.dblp_works import DblpWork, DblpWorksIndex
 from aletheia_probe.enums import AssessmentType
 from aletheia_probe.updater.sources.dblp import DblpVenueSource
 
@@ -76,6 +77,7 @@ def test_should_update_when_dump_missing(source: DblpVenueSource):
 def test_should_update_recent_update(source: DblpVenueSource):
     """Test update skipped when source is fresh."""
     _write_gz(source.dump_path, "<dblp/>")
+    source.works_index_path.touch()
     with patch("aletheia_probe.updater.sources.dblp.DataSourceManager") as manager_cls:
         manager = Mock()
         manager.get_source_last_updated.return_value = datetime.now() - timedelta(
@@ -83,6 +85,47 @@ def test_should_update_recent_update(source: DblpVenueSource):
         )
         manager_cls.return_value = manager
         assert source.should_update() is False
+
+
+def test_should_update_without_works_index(source: DblpVenueSource):
+    """A fresh source is parsed again when the index of cited works is missing."""
+    _write_gz(source.dump_path, "<dblp/>")
+    with patch("aletheia_probe.updater.sources.dblp.DataSourceManager") as manager_cls:
+        manager = Mock()
+        manager.get_source_last_updated.return_value = datetime.now() - timedelta(
+            days=2
+        )
+        manager_cls.return_value = manager
+        assert source.should_update() is True
+
+
+def test_parse_dump_file_writes_works_index(source: DblpVenueSource):
+    """Publications are indexed by title and first author; CoRR is left out."""
+    xml_content = """
+<dblp>
+  <inproceedings key="conf/icml/Doe24">
+    <author>Jane Doe 0002</author>
+    <title>Learning &uuml;ber <i>Things</i>.</title>
+    <booktitle>ICML</booktitle>
+    <year>2024</year>
+    <ee>https://doi.org/10.1000/ABC</ee>
+  </inproceedings>
+  <article key="journals/corr/abs-2401-00001">
+    <author>Jane Doe 0002</author>
+    <title>Learning uber Things.</title>
+    <journal>CoRR</journal>
+    <year>2024</year>
+  </article>
+</dblp>
+"""
+    _write_gz(source.dump_path, xml_content)
+    source._parse_dump_file()
+
+    index = DblpWorksIndex(source.works_index_path)
+    works = index.find('Learning {\\"u}ber Things', "Doe, Jane and Roe, R.", "2024")
+    index.close()
+    assert works == [DblpWork("conf/icml/Doe24", "conf/icml", 2024, "10.1000/abc")]
+    assert not source.works_index_path.with_name("works.sqlite.part").exists()
 
 
 def test_parse_dump_file_extracts_conference_entries(source: DblpVenueSource):

@@ -66,6 +66,21 @@ class DoiVenue(BaseModel):
     source: str = Field(..., description="Source of the answer (openalex, crossref)")
 
 
+class CitedWork(BaseModel):
+    """The cited work, found in the dblp dump by title and first author (#1309)."""
+
+    dblp_keys: list[str] = Field(
+        ..., description="Keys of the dblp records that match the cited work"
+    )
+    venue_keys: list[str] = Field(
+        default_factory=list, description="dblp venues of these records"
+    )
+    publishers: list[str] = Field(
+        default_factory=list,
+        description="Publishers (Crossref) of the DOIs of these records",
+    )
+
+
 class NormalizedVenueInput(BaseModel):
     """Minimal normalization payload passed to backends."""
 
@@ -118,17 +133,40 @@ class QueryInput(BaseModel):
         description="Venue of the cited article according to its DOI; its "
         "ISSNs are part of the input identifiers",
     )
+    cited_work: CitedWork | None = Field(
+        None,
+        description="The cited article as found in dblp; a negative list that "
+        "matched the venue by name only is then checked against it (#1309)",
+    )
 
     def identity(self) -> str:
+        """Everything of the query that can change a backend result, as canonical JSON.
+
+        Equal strings mean equal queries, so a backend result may be shared or
+        cached under it. Includes the order of the ISSN slots and the venue of
+        the DOI; leaves out the DOI of that venue lookup and its source, which
+        no backend reads (they would make every cited work its own key). The
+        cited work is left out too: the dispatcher checks the backend results
+        against it (see ``assessment_identity``).
+        """
+        data = self.model_dump(
+            mode="json",
+            exclude={"doi_venue": {"doi", "source"}, "cited_work": True},
+        )
+        return json.dumps(data, sort_keys=True, ensure_ascii=False)
+
+    def assessment_identity(self) -> str:
         """Everything of the query that can change an assessment, as canonical JSON.
 
-        Equal strings mean equal queries, so a result may be shared or cached
-        under it. Includes the order of the ISSN slots and the venue of the
-        DOI; leaves out the DOI of that venue lookup and its source, which no
-        backend reads (they would make every cited work its own key).
+        ``identity`` and the cited work, under which an assessment may be
+        shared.
         """
-        data = self.model_dump(mode="json", exclude={"doi_venue": {"doi", "source"}})
-        return json.dumps(data, sort_keys=True, ensure_ascii=False)
+        cited = self.cited_work.model_dump(mode="json") if self.cited_work else None
+        return json.dumps(
+            {"query": self.identity(), "cited_work": cited},
+            sort_keys=True,
+            ensure_ascii=False,
+        )
 
 
 class BackendResult(BaseModel):

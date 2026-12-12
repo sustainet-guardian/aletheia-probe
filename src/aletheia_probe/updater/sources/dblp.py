@@ -21,6 +21,7 @@ from defusedxml.common import DefusedXmlException
 
 from ...cache import DataSourceManager
 from ...config import get_config_manager
+from ...dblp_works import WORK_TAGS, WORKS_INDEX_FILE, DblpWorksWriter
 from ...enums import AssessmentType
 from ...logging_config import describe_exception, get_detail_logger, get_status_logger
 from ...normalizer import input_normalizer, venue_key
@@ -136,6 +137,7 @@ class DblpVenueSource(DataSource):
             data_dir = download_dir() / "dblp"
         self.data_dir = data_dir
         self.dump_path = self.data_dir / "dblp.xml.gz"
+        self.works_index_path = self.data_dir / WORKS_INDEX_FILE
 
     def get_name(self) -> str:
         """Return source name."""
@@ -149,6 +151,10 @@ class DblpVenueSource(DataSource):
         """Check whether DBLP dump should be refreshed."""
         if not self.dump_path.exists():
             self.skip_reason = "local_dump_missing"
+            return True
+
+        # The index of cited works is written while the dump is parsed (#1309).
+        if not self.works_index_path.exists():
             return True
 
         data_source_manager = DataSourceManager()
@@ -318,7 +324,26 @@ class DblpVenueSource(DataSource):
             )
 
     def _parse_dump_file(self) -> list[dict[str, Any]]:
-        """Parse local DBLP XML dump and build conference and journal entries."""
+        """Parse local DBLP XML dump and build conference and journal entries.
+
+        The publications of the dump are written to the index of cited works
+        on the way; it replaces the old index only if the whole dump was read.
+        """
+        works = DblpWorksWriter(self.works_index_path)
+        try:
+            entries = self._parse_dump_records(works)
+        except BaseException:
+            works.abort()
+            raise
+        works.finish()
+        status_logger.info(
+            f"    {self.get_name()}: Indexed {works.count:,} publications "
+            f"in {self.works_index_path}"
+        )
+        return entries
+
+    def _parse_dump_records(self, works: DblpWorksWriter) -> list[dict[str, Any]]:
+        """Read the dump: venue aggregates, and each publication into ``works``."""
         series_map: dict[str, _ConferenceSeriesAggregate] = {}
         journal_map: dict[str, _JournalSeriesAggregate] = {}
         processed_records = 0
@@ -353,6 +378,8 @@ class DblpVenueSource(DataSource):
 
                     tag = elem.tag
                     key = elem.attrib.get("key", "")
+                    if tag in WORK_TAGS:
+                        works.add(tag, elem)
                     if tag in (PROCEEDINGS_TAG, INPROCEEDINGS_TAG):
                         if not key.startswith(CONFERENCE_KEY_PREFIX):
                             elem.clear()
