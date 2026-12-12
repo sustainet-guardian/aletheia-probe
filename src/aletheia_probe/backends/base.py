@@ -33,6 +33,7 @@ from ..models import (
     BackendStatus,
     ListMatchEntry,
     QueryInput,
+    VenueType,
 )
 from ..normalizer import venue_key
 from ..utils.dead_code import code_is_used
@@ -146,6 +147,10 @@ def issn_matches(query_input: QueryInput, match: dict[str, Any]) -> bool:
 
 class Backend(ABC):
     """Abstract base class for all journal assessment backends."""
+
+    # Type of the venues on the backend's list, if all have one type: a hit
+    # by name on a cited venue of another type is discarded (#1314).
+    listed_venue_type: VenueType | None = None
 
     def __init__(self, cache_ttl_hours: int = 24):
         """Initialize backend with cache TTL."""
