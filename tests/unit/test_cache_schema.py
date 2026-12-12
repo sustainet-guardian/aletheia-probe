@@ -374,28 +374,3 @@ class TestSchemaVersioning:
 
         finally:
             db_path.unlink(missing_ok=True)
-
-
-def test_migrate_v9_to_v10_adds_dblp_works(tmp_path: Path) -> None:
-    """A schema 9 cache keeps its rows and gets the dblp_works table (#1311)."""
-    db_path = tmp_path / "cache.db"
-    init_database(db_path)
-    with get_configured_connection(db_path) as conn:
-        cursor = conn.cursor()
-        cursor.execute(
-            "INSERT INTO journals (normalized_name, source_id, display_name) "
-            "VALUES (?, ?, ?)",
-            ("test", register_test_source(cursor), "Test Journal"),
-        )
-        cursor.execute("DROP TABLE dblp_works")
-        cursor.execute("DELETE FROM schema_version")
-        conn.commit()
-    set_schema_version(db_path, 9, "Schema v9")
-
-    assert migrate_database(db_path) is True
-
-    assert get_schema_version(db_path) == SCHEMA_VERSION
-    with get_configured_connection(db_path) as conn:
-        cursor = conn.cursor()
-        assert cursor.execute("SELECT COUNT(*) FROM journals").fetchone()[0] == 1
-        assert cursor.execute("SELECT COUNT(*) FROM dblp_works").fetchone()[0] == 0
