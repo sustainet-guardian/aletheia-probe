@@ -19,6 +19,7 @@ same keys for one citation.
 
 from __future__ import annotations
 
+import codecs
 import difflib
 import hashlib
 import html
@@ -26,6 +27,8 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from typing import Any
+
+import latexcodec  # noqa: F401  (registers the "ulatex" codec)
 
 from .cache.dblp_works_cache import DblpWorksCache
 
@@ -94,8 +97,19 @@ def author_key(name: str | None) -> str:
 
 
 def strip_latex(text: str | None) -> str:
-    """BibTeX text without LaTeX commands, braces and "$" ("{B}ayes" -> "Bayes")."""
-    return _LATEX_GROUPING.sub("", _LATEX_COMMAND.sub(" ", text or ""))
+    """BibTeX text as plain text ("{B}ayes" -> "Bayes", "Doll\\'{a}r" -> "Dollár").
+
+    LaTeX accents and special letters become Unicode (as dblp writes names);
+    other commands, braces and "$" are removed.
+    """
+    if not text:
+        return ""
+    try:
+        # the stubs of codecs.decode know only the codecs of the standard library
+        text = codecs.decode(text, "ulatex")  # type: ignore[call-overload]
+    except ValueError:
+        pass
+    return _LATEX_GROUPING.sub("", _LATEX_COMMAND.sub(" ", text))
 
 
 def first_author(authors: str | None) -> str | None:
