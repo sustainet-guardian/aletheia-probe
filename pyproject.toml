@@ -46,6 +46,7 @@ dependencies = [
     "rarfile>=4.1",
     "pypdf>=3.0.0",
     "pybtex>=0.24.0",
+    "latexcodec>=1.0.4",
     "openpyxl>=3.0.0",
     "platformdirs>=3.0.0",
 ]
