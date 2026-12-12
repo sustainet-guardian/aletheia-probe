@@ -20,8 +20,9 @@ from defusedxml import ElementTree as DefusedET
 from defusedxml.common import DefusedXmlException
 
 from ...cache import DataSourceManager
+from ...cache.dblp_works_cache import DblpWorksCache
 from ...config import get_config_manager
-from ...dblp_works import WORK_TAGS, WORKS_INDEX_FILE, DblpWorksWriter
+from ...dblp_works import WORK_TAGS, DblpWorksWriter
 from ...enums import AssessmentType
 from ...logging_config import describe_exception, get_detail_logger, get_status_logger
 from ...normalizer import input_normalizer, venue_key
@@ -137,7 +138,6 @@ class DblpVenueSource(DataSource):
             data_dir = download_dir() / "dblp"
         self.data_dir = data_dir
         self.dump_path = self.data_dir / "dblp.xml.gz"
-        self.works_index_path = self.data_dir / WORKS_INDEX_FILE
 
     def get_name(self) -> str:
         """Return source name."""
@@ -153,8 +153,9 @@ class DblpVenueSource(DataSource):
             self.skip_reason = "local_dump_missing"
             return True
 
-        # The index of cited works is written while the dump is parsed (#1309).
-        if not self.works_index_path.exists():
+        # The publications (cited-work check, #1309) are written while the
+        # dump is parsed; a cache without them needs a parse.
+        if not DblpWorksCache().has_works():
             return True
 
         data_source_manager = DataSourceManager()
@@ -326,19 +327,19 @@ class DblpVenueSource(DataSource):
     def _parse_dump_file(self) -> list[dict[str, Any]]:
         """Parse local DBLP XML dump and build conference and journal entries.
 
-        The publications of the dump are written to the index of cited works
-        on the way; it replaces the old index only if the whole dump was read.
+        The publications of the dump replace those in the cache table
+        ``dblp_works`` on the way; if the dump cannot be read to the end, the
+        table is left empty.
         """
-        works = DblpWorksWriter(self.works_index_path)
+        works = DblpWorksWriter(DblpWorksCache())
         try:
             entries = self._parse_dump_records(works)
+            works.finish()
         except BaseException:
             works.abort()
             raise
-        works.finish()
         status_logger.info(
-            f"    {self.get_name()}: Indexed {works.count:,} publications "
-            f"in {self.works_index_path}"
+            f"    {self.get_name()}: Wrote {works.count:,} publications to the cache"
         )
         return entries
 

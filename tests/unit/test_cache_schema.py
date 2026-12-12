@@ -68,6 +68,7 @@ class TestCacheSchema:
             "assessment_cache",
             "article_retractions",
             "doi_venues",
+            "dblp_works",
             "openalex_cache",
             "acronym_venues",
             "acronym_venue_keys",

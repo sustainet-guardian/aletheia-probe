@@ -96,9 +96,10 @@ acronym-based venue expansion (e.g. resolving `NeurIPS` or `ICSE` to a venue).
    `--include-large-datasets`.
 
 Parsing the dump takes several minutes and prints progress. It also writes
-`works.sqlite` (about 1.6 GB) next to the dump: the publications of DBLP, by
-which a negative-list hit on a venue name is checked against the cited work.
-A source that is up to date is parsed again if this file is missing. If the file is
+the publications of DBLP (about 7.8 million, outside CoRR) to the cache table
+`dblp_works`, by which a negative-list hit on a venue name is checked against
+the cited work. A source that is up to date is parsed again if that table is
+empty. If the file is
 missing, sync will attempt a download and fail with
 `Error - Not a gzipped file`.
 

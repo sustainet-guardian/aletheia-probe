@@ -720,7 +720,7 @@ Key behavior:
    - A venue name on a negative list can also be the name of a legitimate venue (the conference "ICML" of the KSCIEN predatory conference list and the International Conference on Machine Learning). When a predatory or hijacked list matches the venue by its name (any strategy except `issn` and `eissn`), the tool looks up the cited work in the publications of the DBLP dump: by its normalized title, confirmed by the surname of the first author when both are known; without an exact title, by first author, year (±1) and a title similarity of at least 0.9. CoRR (arXiv) records do not count.
    - If DBLP holds the cited work, the entry is assessed again: the hit becomes `not_found`, and its `data.cited_work` names the DBLP records with `outcome: name_collision`; the reasoning says so.
    - If the Crossref publisher of the DOI of these records names the host of a URL of the list entry (a word of at least four letters that is not generic such as "press" or "science"), the list may mean exactly that venue: the hit is kept and marked with `outcome: contradiction`.
-   - The records of `json` and `mass-eval` give the found work in `cited_work`. The index is the file `works.sqlite` next to `dblp.xml.gz`, written by `aletheia-probe sync dblp_venues`; without it, no work is looked up and a warning says so.
+   - The records of `json` and `mass-eval` give the found work in `cited_work`. The publications are the cache table `dblp_works` (in the SQLite cache or on the PostgreSQL server, like the other cache tables), written by `aletheia-probe sync dblp_venues`; while it is empty, no work is looked up and a warning says so.
 
 ## Article Retraction Checking
 
