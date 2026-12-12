@@ -58,6 +58,7 @@ _SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "iv"})
 _DBLP_HOMONYM = re.compile(r"\s+\d{4}$")
 _LATEX_COMMAND = re.compile(r"\\[A-Za-z]+")
 _LATEX_GROUPING = re.compile(r"[{}$]")
+_AUTHOR_SEPARATOR = re.compile(r"\s+and\s+|;\s*")
 _DOI_IN_URL = re.compile(r"doi\.org/(10\.\S+)", re.IGNORECASE)
 
 
@@ -113,10 +114,14 @@ def strip_latex(text: str | None) -> str:
 
 
 def first_author(authors: str | None) -> str | None:
-    """The first name of a BibTeX author list ("A and B and C")."""
+    """The first name of an author list.
+
+    BibTeX joins names with " and " ("A and B and C"); ``BibtexEntry.authors``
+    joins them with "; " ("A; B; C").
+    """
     if not authors:
         return None
-    return strip_latex(authors.split(" and ")[0])
+    return strip_latex(_AUTHOR_SEPARATOR.split(authors, maxsplit=1)[0])
 
 
 @dataclass(frozen=True)

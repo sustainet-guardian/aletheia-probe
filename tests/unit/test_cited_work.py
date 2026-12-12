@@ -213,6 +213,20 @@ def test_first_author_with_a_latex_accent_confirms_the_title(
     assert [work.key for work in works] == ["conf/icml/DollarRB07"]
 
 
+@pytest.mark.parametrize(
+    "authors, key",
+    [
+        ("Doe, Jane and Roe, Rick", "doe"),
+        ("Doe, Jane; Roe, Rick", "doe"),
+        ("{Geoffrey E. Hinton}; {A. Krizhevsky}; {S. Wang}", "hinton"),
+        ("Geoffrey E. Hinton and A. Krizhevsky", "hinton"),
+        ("Plato", "plato"),
+    ],
+)
+def test_first_author_of_both_list_forms(authors: str, key: str) -> None:
+    assert author_key(first_author(authors)) == key
+
+
 def test_latex_accents_become_letters() -> None:
     assert strip_latex('K{\\"u}hne') == "Kühne"
     assert strip_latex("Meil{\\u{a}}") == "Meilă"
