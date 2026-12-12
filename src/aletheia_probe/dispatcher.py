@@ -11,6 +11,7 @@ from typing import Any
 from .acronym_resolution import AcronymResolution, AcronymResolver
 from .backends.base import Backend, get_backend_registry
 from .cache import JournalCache, custom_list_manager
+from .cited_work import cited_work_reasons, mark_cited_work
 from .confidence_utils import MatchQuality, calculate_base_confidence
 from .config import get_config_manager
 from .constants import (
@@ -990,7 +991,10 @@ class QueryDispatcher:
                 )
                 backend_results.append(error_result)
 
-        return [mark_name_issn_match(r, query_input) for r in backend_results]
+        return [
+            mark_cited_work(mark_name_issn_match(r, query_input), query_input)
+            for r in backend_results
+        ]
 
     async def _query_backend_with_timing(
         self, backend: Backend, query_input: QueryInput, timeout: int
@@ -1064,7 +1068,12 @@ class QueryDispatcher:
         result = self._assess_backend_results(
             query_input, backend_results, processing_time
         )
-        return result.model_copy(update={"issn_origins": issn_origins(query_input)})
+        return result.model_copy(
+            update={
+                "issn_origins": issn_origins(query_input),
+                "reasoning": cited_work_reasons(backend_results) + result.reasoning,
+            }
+        )
 
     def _assess_backend_results(
         self,

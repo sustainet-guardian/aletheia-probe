@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from ..batch_assessor import BibtexBatchAssessor
+from ..cited_work import CitedWorkResolver, has_name_hit
 from ..config import get_config_manager
 from ..dispatcher import query_dispatcher
 from ..doi_venues import DoiVenueResolver, apply_doi_venue, normalize_doi
@@ -37,6 +38,7 @@ from ..models import (
     AssessmentResult,
     BackendStatus,
     BibtexEntry,
+    CitedWork,
     DoiVenue,
     QueryInput,
 )
@@ -363,12 +365,12 @@ class MassEvalState:
 def _dedupe_key(query_input: QueryInput) -> str:
     """Key under which entries share one collect or assess result.
 
-    Built from the whole query (``QueryInput.identity``), so entries share a
-    result only if their queries are equal and the result does not depend on
-    which of them is processed first.
+    Built from the whole query (``QueryInput.assessment_identity``), so
+    entries share a result only if their queries are equal and the result
+    does not depend on which of them is processed first.
     """
     return hashlib.blake2b(
-        query_input.identity().encode("utf-8"), digest_size=16
+        query_input.assessment_identity().encode("utf-8"), digest_size=16
     ).hexdigest()
 
 
@@ -569,8 +571,13 @@ def _build_assess_record(
     entry_index: int,
     assessment: AssessmentResult,
     doi_venue: DoiVenue | None = None,
+    cited_work: CitedWork | None = None,
 ) -> dict[str, Any]:
-    """Build output record for one entry assessment."""
+    """Build output record for one entry assessment.
+
+    ``cited_work`` is the cited work as found in dblp; it is looked up only
+    for entries with a negative-list hit by venue name (#1309).
+    """
     backend_results = assessment.backend_results
     predatory_votes = sum(
         1
@@ -633,6 +640,7 @@ def _build_assess_record(
             else None
         ),
         "doi_venue_conflict": assessment.doi_venue_conflict,
+        "cited_work": cited_work.model_dump(mode="json") if cited_work else None,
     }
 
 
@@ -681,6 +689,15 @@ def _entry_query_input(
 
 
 _doi_venue_resolver: DoiVenueResolver | None = None
+_cited_work_resolver_instance: CitedWorkResolver | None = None
+
+
+def _cited_work_resolver() -> CitedWorkResolver:
+    """The resolver of cited works of this process (one index connection)."""
+    global _cited_work_resolver_instance
+    if _cited_work_resolver_instance is None:
+        _cited_work_resolver_instance = CitedWorkResolver()
+    return _cited_work_resolver_instance
 
 
 async def _resolve_doi_venues(entries: list[BibtexEntry]) -> dict[str, DoiVenue]:
@@ -1147,14 +1164,51 @@ async def _process_single_file(
                 progress["last_error"] = None
                 await _checkpoint_state_async(state)
         else:
-            if assess_dedupe_cache is not None:
-                assess_key = _dedupe_key(entry_query_input)
-                is_owner, future_or_result = await assess_dedupe_cache.get_or_claim(
-                    assess_key
-                )
-                if is_owner:
-                    owner_future = future_or_result
-                    assert isinstance(owner_future, asyncio.Future)
+
+            async def _assess_query(query: QueryInput) -> AssessmentResult | None:
+                """Assess (or share) one query; None after writing an error record."""
+                if assess_dedupe_cache is not None:
+                    assess_key = _dedupe_key(query)
+                    is_owner, future_or_result = await assess_dedupe_cache.get_or_claim(
+                        assess_key
+                    )
+                    if is_owner:
+                        owner_future = future_or_result
+                        assert isinstance(owner_future, asyncio.Future)
+                        try:
+                            assessment = await _assess_with_retry(
+                                venue_name=entry.journal_name,
+                                venue_type=entry.venue_type,
+                                retry_forever=retry_forever,
+                                state=state,
+                                detail_logger=detail_logger,
+                                status_logger=status_logger,
+                                on_retry=_reserve_retry_attempt,
+                                prepared_query_input=query,
+                            )
+                            await assess_dedupe_cache.mark_done(
+                                assess_key, assessment, owner_future
+                            )
+                        except ValueError as exc:
+                            await assess_dedupe_cache.mark_failure(
+                                assess_key, exc, owner_future
+                            )
+                            await _write_assessment_error_record(entry_index, exc)
+                            return None
+                        except Exception as exc:
+                            await assess_dedupe_cache.mark_failure(
+                                assess_key, exc, owner_future
+                            )
+                            raise
+                    elif isinstance(future_or_result, asyncio.Future):
+                        try:
+                            assessment = await future_or_result
+                        except ValueError as e:
+                            await _write_assessment_error_record(entry_index, e)
+                            return None
+                    else:
+                        assessment = future_or_result
+                else:
                     try:
                         assessment = await _assess_with_retry(
                             venue_name=entry.journal_name,
@@ -1164,50 +1218,34 @@ async def _process_single_file(
                             detail_logger=detail_logger,
                             status_logger=status_logger,
                             on_retry=_reserve_retry_attempt,
-                            prepared_query_input=entry_query_input,
+                            prepared_query_input=query,
                         )
-                        await assess_dedupe_cache.mark_done(
-                            assess_key, assessment, owner_future
-                        )
-                    except ValueError as exc:
-                        await assess_dedupe_cache.mark_failure(
-                            assess_key, exc, owner_future
-                        )
-                        await _write_assessment_error_record(entry_index, exc)
-                        return
-                    except Exception as exc:
-                        await assess_dedupe_cache.mark_failure(
-                            assess_key, exc, owner_future
-                        )
-                        raise
-                elif isinstance(future_or_result, asyncio.Future):
-                    try:
-                        assessment = await future_or_result
                     except ValueError as e:
                         await _write_assessment_error_record(entry_index, e)
-                        return
-                else:
-                    assessment = future_or_result
-            else:
-                try:
-                    assessment = await _assess_with_retry(
-                        venue_name=entry.journal_name,
-                        venue_type=entry.venue_type,
-                        retry_forever=retry_forever,
-                        state=state,
-                        detail_logger=detail_logger,
-                        status_logger=status_logger,
-                        on_retry=_reserve_retry_attempt,
-                        prepared_query_input=entry_query_input,
-                    )
-                except ValueError as e:
-                    await _write_assessment_error_record(entry_index, e)
+                        return None
+                return assessment
+
+            assessment = await _assess_query(entry_query_input)
+            if assessment is None:
+                return
+            # A negative-list hit by venue name is checked against the cited
+            # work (#1309): the entry is assessed again with the work.
+            cited_work = None
+            if has_name_hit(assessment):
+                cited_work = await _cited_work_resolver().resolve(
+                    entry.title, entry.authors, entry.year
+                )
+            if cited_work is not None:
+                assessment = await _assess_query(
+                    entry_query_input.model_copy(update={"cited_work": cited_work})
+                )
+                if assessment is None:
                     return
             if output_file is None:
                 raise ValueError("Output file is not configured in assess mode")
             record = _record_with_extras(
                 _build_assess_record(
-                    file_path, entry, entry_index, assessment, doi_venue
+                    file_path, entry, entry_index, assessment, doi_venue, cited_work
                 ),
                 entry_index,
             )

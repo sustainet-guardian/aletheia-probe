@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .article_retraction_checker import ArticleRetractionChecker
 from .bibtex_parser import BibtexParser
+from .cited_work import CitedWorkResolver, has_name_hit
 from .dispatcher import query_dispatcher
 from .doi_venues import DoiVenueResolver, apply_doi_venue, normalize_doi
 from .enums import AssessmentType, IssnOrigin
@@ -111,6 +112,7 @@ class BibtexBatchAssessor:
         doi_venues = await DoiVenueResolver().resolve(
             entry.doi for entry in bibtex_entries
         )
+        cited_work_resolver = CitedWorkResolver()
 
         for i, entry in enumerate(bibtex_entries, 1):
             status_logger.info(
@@ -131,6 +133,7 @@ class BibtexBatchAssessor:
                     detail_logger,
                     status_logger,
                     doi_venues.get(normalize_doi(entry.doi) or ""),
+                    cited_work_resolver,
                 )
                 assessment_results.append((entry, assessment))
                 BibtexBatchAssessor._update_counters(result, entry, assessment)
@@ -246,8 +249,13 @@ class BibtexBatchAssessor:
         detail_logger: logging.Logger,
         status_logger: logging.Logger,
         doi_venue: DoiVenue | None = None,
+        cited_work_resolver: CitedWorkResolver | None = None,
     ) -> AssessmentResult:
-        """Process a single BibTeX entry including retraction check and assessment."""
+        """Process a single BibTeX entry including retraction check and assessment.
+
+        A negative-list hit by venue name is checked against the cited work
+        (#1309): the entry is assessed again with the work as dblp holds it.
+        """
         # Check for article retraction if DOI is available
         if entry.doi:
             result.articles_checked_for_retraction += 1
@@ -317,6 +325,19 @@ class BibtexBatchAssessor:
                 f"Assessment result: {assessment.assessment}, confidence: {assessment.confidence:.2f}"
             )
             venue_assessment_cache[cache_key] = assessment
+
+        if cited_work_resolver is not None and has_name_hit(assessment):
+            cited_work = await cited_work_resolver.resolve(
+                entry.title, entry.authors, entry.year
+            )
+            if cited_work is not None:
+                detail_logger.debug(
+                    f"Cited work in dblp: {cited_work.dblp_keys}; assessing again"
+                )
+                assessment = await query_dispatcher.assess_journal(
+                    query_input.model_copy(update={"cited_work": cited_work})
+                )
+                assessment.venue_type = entry.venue_type
 
         confidence_str = f"{assessment.confidence:.2f}"
         status_logger.info(
