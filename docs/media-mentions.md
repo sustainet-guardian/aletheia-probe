@@ -1,6 +1,6 @@
 # Aletheia-Probe Media Mentions
 
-Last updated: **March 8, 2026**
+Last updated: **December 13, 2026**
 
 This document summarizes known media and institutional mentions of Aletheia-Probe from early February 2026. All links below are directly clickable.
 
@@ -21,6 +21,10 @@ This document summarizes known media and institutional mentions of Aletheia-Prob
 4. **University of New Hampshire Library (LibGuide: "Responsible Conduct of Research & Scholarly Activity")**
    Link: [https://libraryguides.unh.edu/RCR](https://libraryguides.unh.edu/RCR)
    This institutional research guide provides resources on responsible conduct of research and scholarly activity. Under its "In the News 2026" section, it references the Nature article "Is the journal legitimate? Aletheia-Probe can help you decide" (2/2/2026), indicating institutional awareness and potential integration into research integrity guidance workflows.
+
+5. **OFIS - French Office for Research Integrity (Infolettre N° 15, French; the page states no date)**
+   Link: [https://www.ofis-france.fr/infolettre/n-15/](https://www.ofis-france.fr/infolettre/n-15/)
+   The newsletter of the French Office for Research Integrity (Office français de l'intégrité scientifique) presents Aletheia-Probe in its "Ressources" section under "Détection des revues et conférences prédatrices". It describes the tool as developed by a computer scientist for his own use, relying on about a dozen databases and explicitly stating its criteria, open access and downloadable from GitHub, and links to the arXiv preprint on its principles and architecture. This is a reference by a national research-integrity body.
 
 ## Part 2 - News
 
